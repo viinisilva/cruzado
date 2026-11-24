@@ -18,7 +18,8 @@
 //     except the PNGs of docs/readme/, which are generated only from the public demo (cruzado-demo.vercel.app).
 // Problems are reported by file and line, never by the value found, so the report itself can be shared.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -177,7 +178,7 @@ export function writePublicCopy(dest: string, contents: Map<string, Buffer>, opt
   return true;
 }
 
-function privateWords(): string[] {
+export function privateWords(): string[] {
   const words: string[] = [];
   try {
     const email = git(["config", "user.email"]).trim();
@@ -190,7 +191,7 @@ function privateWords(): string[] {
   return words.filter((w) => w.length >= 4);
 }
 
-function main() {
+async function main() {
   const arg = process.argv[2];
   if (!arg) {
     console.error("Uso: npx tsx scripts/export-public.ts --check | --list | --history | <pasta-de-destino> | --update <clone> [mensagem]");
@@ -251,6 +252,22 @@ function main() {
   if (!target) throw new Error("Informe a pasta do clone: --update <clone> [mensagem]");
   const dest = path.resolve(target);
   if (dest === ROOT || dest.startsWith(ROOT + path.sep)) throw new Error("O destino precisa ficar fora deste repositório.");
+  // Etapa obrigatória: grava a cópia numa pasta temporária e a verifica de forma independente antes de tocar no destino.
+  const staging = mkdtempSync(path.join(tmpdir(), "cruzado-export-"));
+  try {
+    for (const [f, buf] of contents) {
+      mkdirSync(path.dirname(path.join(staging, f)), { recursive: true });
+      writeFileSync(path.join(staging, f), buf);
+    }
+    const { checkFolder, report } = await import("./check-public-export");
+    const blocked = checkFolder(staging, words);
+    if (blocked.length) {
+      report(blocked);
+      process.exit(1);
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
   if (!writePublicCopy(dest, contents, { update, message: update ? process.argv[4] : undefined })) {
     console.log(`Nada mudou em relação ao clone em ${dest}; nenhum commit foi feito.`);
   } else if (update) {
@@ -260,4 +277,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) await main();
