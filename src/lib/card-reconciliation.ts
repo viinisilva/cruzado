@@ -12,6 +12,7 @@ import { newId } from "./ids";
 import { loadCards, loadCategories, loadTransactions } from "./data/repo";
 import { classifyCardCredits, creditPattern, type Classification, type CreditKind, type LearnedSignal } from "./finance/classify";
 import { cardView } from "./finance/cards";
+import { findRefundedPlans, PENDING_CANCEL_PREFIX } from "./finance/refunded-plans";
 import type { CardCalibration, Divergence } from "./finance/cycles";
 import type { FinCategory, FinTx } from "./finance/core";
 
@@ -124,7 +125,44 @@ export async function classifyCardAccount(db: DB, userId: string, accountId: str
     await record(db, { userId, accountId, billRef: t.billRef ?? null, transactionId: t.id, kind: "category", before: { categoryId: t.categoryId, categorySource: t.categorySource }, after: { categoryId: target, kind: c.kind }, reason, source: "evidence", status: "applied" });
     applied++;
   }
+  proposed += await proposeCancelledPlans(db, userId, accountId, txs, card?.dismissedProjections ?? []);
   return { applied, proposed };
+}
+
+/** A proposal to cancel the pending installments of a refunded purchase (finance/refunded-plans.ts), not a category change. */
+export const isCancelPlan = (c: { after: unknown }) => (c.after as { kind?: string }).kind === "cancel-plan";
+
+/**
+ * A credit that refunds one installment while the rest of the plan stays pending: asks, in the existing review, whether
+ * to cancel the pending installments. Never applied alone. Asked once per credit (a discarded or undone one is not asked
+ * again); a proposal the data no longer supports is retired.
+ */
+async function proposeCancelledPlans(db: DB, userId: string, accountId: string, txs: FinTx[], cancelled: string[]): Promise<number> {
+  const found = findRefundedPlans(txs, accountId, cancelled);
+  const c = s.reconciliationChanges;
+  const known = await db.select({ id: c.id, txId: c.transactionId, status: c.status, after: c.after }).from(c).where(and(eq(c.accountId, accountId), eq(c.kind, "excluded")));
+  const live = new Set(found.map((f) => f.creditId));
+  const stale = known.filter((r) => r.status === "proposed" && !live.has(r.txId)).map((r) => r.id);
+  if (stale.length) await db.update(c).set({ status: "dismissed" }).where(inArray(c.id, stale));
+  const asked = new Set(known.map((r) => r.txId));
+  let proposed = 0;
+  for (const f of found) {
+    if (asked.has(f.creditId)) continue;
+    await record(db, {
+      userId,
+      accountId,
+      billRef: null,
+      transactionId: f.creditId,
+      kind: "excluded",
+      before: { pendingIds: f.pendingIds },
+      after: { kind: "cancel-plan", installmentId: f.installmentId, installmentNumber: f.installmentNumber, total: f.total, pendingIds: f.pendingIds },
+      reason: `esta compra parece ter sido estornada (parcela ${f.installmentNumber}/${f.total}): o crédito veio logo depois e o banco ainda lista ${f.pendingIds.length === 1 ? "1 parcela pendente" : `${f.pendingIds.length} parcelas pendentes`}. Cancelar as parcelas pendentes?`,
+      source: "evidence",
+      status: "proposed",
+    });
+    proposed++;
+  }
+  return proposed;
 }
 
 const gapBucket = (cents: number) => (Math.abs(cents) <= 100 ? "<=1" : Math.abs(cents) <= 1000 ? "<=10" : Math.abs(cents) <= 10000 ? "<=100" : ">100");
@@ -210,6 +248,7 @@ export async function logMatched(db: DB, userId: string, institution: string, bi
 export async function applyChange(db: DB, userId: string, changeId: string, via: "single" | "all" = "single") {
   const [c] = await db.select().from(s.reconciliationChanges).where(and(eq(s.reconciliationChanges.id, changeId), eq(s.reconciliationChanges.userId, userId)));
   if (!c || c.status !== "proposed") return false;
+  if (isCancelPlan(c)) return applyCancelPlan(db, userId, c, via);
   // A proposal is only valid for the state it was made from: if the person chose a category since, or the entry moved,
   // it is retired instead of overwriting anything.
   const [now] = await db.select({ categoryId: s.transactions.categoryId, categorySource: s.transactions.categorySource }).from(s.transactions).where(and(eq(s.transactions.id, c.transactionId), eq(s.transactions.userId, userId)));
@@ -224,6 +263,40 @@ export async function applyChange(db: DB, userId: string, changeId: string, via:
   return true;
 }
 
+type ChangeRecord = typeof s.reconciliationChanges.$inferSelect;
+
+/**
+ * Cancelling a plan marks its pending installments as cancelled on the card (`dismissedProjections`, one `pending:<id>`
+ * key each): they leave the bills, the plan list and the projection, and no row is deleted or touched. It is checked
+ * again now: if the data moved (the bank confirmed one, the credit is gone), the proposal is retired instead.
+ */
+async function applyCancelPlan(db: DB, userId: string, c: ChangeRecord, via: "single" | "all") {
+  const [cards, txs] = await Promise.all([loadCards(db, userId), loadTransactions(db, userId, { includeFuture: true, accountIds: [c.accountId] })]);
+  const card = cards.find((x) => x.accountId === c.accountId);
+  const plan = card ? findRefundedPlans(txs, c.accountId, card.dismissedProjections ?? []).find((p) => p.creditId === c.transactionId) : undefined;
+  if (!card || !plan) {
+    await db.update(s.reconciliationChanges).set({ status: "dismissed" }).where(eq(s.reconciliationChanges.id, c.id));
+    return false;
+  }
+  await db.transaction(async (tx) => {
+    const keys = plan.pendingIds.map((id) => `${PENDING_CANCEL_PREFIX}${id}`);
+    await tx.update(s.creditCards).set({ dismissedProjections: [...new Set([...(card.dismissedProjections ?? []), ...keys])] }).where(and(eq(s.creditCards.userId, userId), eq(s.creditCards.accountId, c.accountId)));
+    await tx.update(s.reconciliationChanges).set({ status: "applied", after: { ...(c.after as Record<string, unknown>), pendingIds: plan.pendingIds, appliedBy: "user", via }, appliedAt: new Date() }).where(eq(s.reconciliationChanges.id, c.id));
+  });
+  return true;
+}
+
+/** Undoing a cancelled plan puts its pending installments back: their keys leave the card. */
+async function revertCancelPlan(db: DB, userId: string, c: ChangeRecord) {
+  const ids = ((c.after as { pendingIds?: string[] }).pendingIds ?? []).map((id) => `${PENDING_CANCEL_PREFIX}${id}`);
+  const card = (await loadCards(db, userId)).find((x) => x.accountId === c.accountId);
+  await db.transaction(async (tx) => {
+    if (card) await tx.update(s.creditCards).set({ dismissedProjections: (card.dismissedProjections ?? []).filter((k) => !ids.includes(k)) }).where(and(eq(s.creditCards.userId, userId), eq(s.creditCards.accountId, c.accountId)));
+    await tx.update(s.reconciliationChanges).set({ status: "reverted", revertedAt: new Date() }).where(eq(s.reconciliationChanges.id, c.id));
+  });
+  return true;
+}
+
 /** A proposal whose evidence pointed nowhere: it may be applied one by one, after a look, never in bulk. */
 export const isAmbiguous = (c: { reason: string; after: unknown }) => (c.after as { kind?: string }).kind === "unknown" || c.reason.endsWith(": ambiguous");
 
@@ -234,7 +307,7 @@ export const isAmbiguous = (c: { reason: string; after: unknown }) => (c.after a
  */
 export async function applyAllProposals(db: DB, userId: string, opts: { expected?: number } = {}) {
   const rows = await db.select({ id: s.reconciliationChanges.id, reason: s.reconciliationChanges.reason, after: s.reconciliationChanges.after }).from(s.reconciliationChanges).where(and(eq(s.reconciliationChanges.userId, userId), eq(s.reconciliationChanges.status, "proposed")));
-  const bulk = rows.filter((r) => !isAmbiguous(r));
+  const bulk = rows.filter((r) => !isAmbiguous(r) && !isCancelPlan(r));
   if (opts.expected !== undefined && opts.expected !== bulk.length) return 0;
   let applied = 0;
   for (const r of bulk) if (await applyChange(db, userId, r.id, "all")) applied++;
@@ -270,6 +343,7 @@ export async function dismissChange(db: DB, userId: string, changeId: string): P
 export async function revertChange(db: DB, userId: string, changeId: string) {
   const [c] = await db.select().from(s.reconciliationChanges).where(and(eq(s.reconciliationChanges.id, changeId), eq(s.reconciliationChanges.userId, userId)));
   if (!c || c.status !== "applied") return false;
+  if (isCancelPlan(c)) return revertCancelPlan(db, userId, c);
   await db.transaction(async (tx) => {
     await tx.update(s.transactions).set({ categoryId: (c.before as { categoryId: string | null }).categoryId, categorySource: "user" }).where(and(eq(s.transactions.id, c.transactionId), eq(s.transactions.userId, userId)));
     await tx.update(s.reconciliationChanges).set({ status: "reverted", revertedAt: new Date() }).where(eq(s.reconciliationChanges.id, c.id));
@@ -352,10 +426,11 @@ export async function dismissProjection(db: DB, userId: string, accountId: strin
   return true;
 }
 
-/** Undoes every exclusion of previstas on this card. False when there was none. */
+/** Undoes every exclusion of previstas on this card (a cancelled plan is undone from its own change, in the review). False when there was none. */
 export async function restoreProjections(db: DB, userId: string, accountId: string): Promise<boolean> {
   const card = (await loadCards(db, userId)).find((c) => c.accountId === accountId);
-  if (!card?.dismissedProjections?.length) return false;
-  await db.update(s.creditCards).set({ dismissedProjections: [] }).where(and(eq(s.creditCards.userId, userId), eq(s.creditCards.accountId, accountId)));
+  const previstas = (card?.dismissedProjections ?? []).filter((k) => !k.startsWith(PENDING_CANCEL_PREFIX));
+  if (!previstas.length) return false;
+  await db.update(s.creditCards).set({ dismissedProjections: (card?.dismissedProjections ?? []).filter((k) => k.startsWith(PENDING_CANCEL_PREFIX)) }).where(and(eq(s.creditCards.userId, userId), eq(s.creditCards.accountId, accountId)));
   return true;
 }

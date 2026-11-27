@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
 import { requireUser } from "@/lib/auth/session";
-import { changeOrigin, isAmbiguous, listChanges, reconciliationHealth, type ChangeOrigin } from "@/lib/card-reconciliation";
+import { changeOrigin, isAmbiguous, isCancelPlan, listChanges, reconciliationHealth, type ChangeOrigin } from "@/lib/card-reconciliation";
 import { loadAccounts, loadCategories } from "@/lib/data/repo";
 import { formatDateBR } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
@@ -40,7 +40,9 @@ export default async function ReconciliationPage() {
   ]);
   const cat = (id: unknown) => (typeof id === "string" && categories.find((c) => c.id === id)?.name) || "Sem categoria";
   const acc = (id: string) => accounts.find((a) => a.id === id)?.name ?? "Cartão";
-  const bulk = proposed.filter((c) => !isAmbiguous(c));
+  const bulk = proposed.filter((c) => !isAmbiguous(c) && !isCancelPlan(c));
+  // A cancelled plan is not a category change: it says what will be cancelled instead of "category → category".
+  const effect = (c: { after: unknown }) => (isCancelPlan(c) ? `Cancelar ${((c.after as { pendingIds?: string[] }).pendingIds ?? []).length} parcela(s) pendente(s) desta compra. Nada é apagado, e dá para desfazer.` : null);
 
   return (
     <>
@@ -67,7 +69,7 @@ export default async function ReconciliationPage() {
                   <div className="min-w-0">
                     <Link href={`/transacoes/${c.txId}`} className={link}>{c.description}</Link>
                     <p className="text-sm text-muted">{formatDateBR(c.date)} · {acc(c.accountId)} · <Sensitive>{formatBRL(Math.abs(c.amountCents))}</Sensitive></p>
-                    <p className="text-sm">{cat(c.before.categoryId)} → <strong className="font-semibold">{cat(c.after.categoryId)}</strong></p>
+                    {effect(c) ? <p className="text-sm font-medium">{effect(c)}</p> : <p className="text-sm">{cat(c.before.categoryId)} → <strong className="font-semibold">{cat(c.after.categoryId)}</strong></p>}
                     <p className="text-sm text-muted">{c.reason}</p>
                     {isAmbiguous(c) ? <p className="text-sm font-medium text-attention">Ambígua: a evidência não decidiu. Fica fora de “Aplicar todas”; confira e aplique só se fizer sentido.</p> : null}
                   </div>
@@ -93,7 +95,7 @@ export default async function ReconciliationPage() {
                   <div className="min-w-0">
                     <Link href={`/transacoes/${c.txId}`} className={link}>{c.description}</Link>
                     <p className="text-sm text-muted">{formatDateBR(c.date)} · {acc(c.accountId)} · <Sensitive>{formatBRL(Math.abs(c.amountCents))}</Sensitive> · {authorship(changeOrigin(c))}</p>
-                    <p className="text-sm">{cat(c.before.categoryId)} → <strong className="font-semibold">{cat(c.after.categoryId)}</strong></p>
+                    {effect(c) ? <p className="text-sm font-medium">{effect(c)}</p> : <p className="text-sm">{cat(c.before.categoryId)} → <strong className="font-semibold">{cat(c.after.categoryId)}</strong></p>}
                     <p className="text-sm text-muted">{c.reason}</p>
                   </div>
                   <form action={revertChangeAction}><input type="hidden" name="id" value={c.id} /><Button type="submit" size="sm" variant="secondary">Desfazer</Button></form>

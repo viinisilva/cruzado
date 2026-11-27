@@ -8,6 +8,7 @@ import { cardHref, parseCardMonth } from "@/lib/card-query";
 import { loadAccounts, loadCards, loadCategories, loadTransactions } from "@/lib/data/repo";
 import { formatDateBR, formatDayMonth, formatMonthYear, todayInSaoPaulo } from "@/lib/dates";
 import { checkStatement, type CheckFlag, type CheckRow, type ExcludedReason, type IncludedReason } from "@/lib/finance/card-check";
+import { PENDING_CANCEL_PREFIX } from "@/lib/finance/refunded-plans";
 import { cardStatements, closingText, installmentLabel, nextStatement, PROJECTION_MATCH_CENTS } from "@/lib/finance/cards";
 import type { Confidence, DivergenceReason } from "@/lib/finance/cycles";
 import { formatBRL } from "@/lib/money";
@@ -183,6 +184,8 @@ export default async function CheckStatementPage({ searchParams }: { searchParam
   const account = accounts.find((a) => a.id === wanted && a.type === "credit_card");
   if (!account) notFound();
   const card = cards.find((c) => c.accountId === account.id);
+  // Keys that start with "pending:" are cancelled plans (undone from Conciliação), not excluded previstas.
+  const excludedPrevistas = (card?.dismissedProjections ?? []).filter((k) => !k.startsWith(PENDING_CANCEL_PREFIX)).length;
   const back = cardHref({ cartao: account.id, mes: parseCardMonth(sp.mes) });
   const header = <PageHeader title="Conferir fatura" description={`${account.name} · ${account.institution}`} action={<ButtonLink href={back} variant="secondary">Voltar para Cartões</ButtonLink>} />;
   if (!card) {
@@ -313,10 +316,10 @@ export default async function CheckStatementPage({ searchParams }: { searchParam
         <Card aria-labelledby="entram">
           <h2 id="entram" className="mb-3 text-lg font-semibold">Entram na fatura ({check.included.length})</h2>
           <Rows rows={check.included} reason open={st.status === "open"} accountId={account.id} empty="Nenhum lançamento nesta fatura." />
-          {card.dismissedProjections?.length ? (
+          {excludedPrevistas ? (
             <form action={restoreProjectionsAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
               <input type="hidden" name="account" value={account.id} />
-              {plural(card.dismissedProjections.length, "parcela prevista excluída", "parcelas previstas excluídas")} por você neste cartão.
+              {plural(excludedPrevistas, "parcela prevista excluída", "parcelas previstas excluídas")} por você neste cartão.
               <Button type="submit" size="sm" variant="secondary">Voltar a contar</Button>
             </form>
           ) : null}

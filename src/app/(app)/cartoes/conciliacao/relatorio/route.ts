@@ -2,7 +2,7 @@
 // as a Markdown file. GET only and read-only: it simulates the changes in memory and writes nothing.
 import { getDb } from "@/db/client";
 import { requireUser } from "@/lib/auth/session";
-import { listChanges } from "@/lib/card-reconciliation";
+import { isCancelPlan, listChanges } from "@/lib/card-reconciliation";
 import { loadAccounts, loadCards, loadCategories, loadTransactions } from "@/lib/data/repo";
 import { todayInSaoPaulo } from "@/lib/dates";
 import { buildReconciliationReport, reportMarkdown } from "@/lib/finance/reconciliation-report";
@@ -26,7 +26,7 @@ export async function GET() {
     txs,
     categories,
     accounts,
-    proposals: proposed.map((c) => ({ id: c.id, txId: c.txId, accountId: c.accountId, before: c.before, after: c.after, reason: c.reason })),
+    proposals: proposed.filter((c) => !isCancelPlan(c)).map((c) => ({ id: c.id, txId: c.txId, accountId: c.accountId, before: c.before, after: c.after, reason: c.reason })),
   });
   return new Response(reportMarkdown(report), {
     headers: {

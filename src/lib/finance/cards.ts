@@ -5,6 +5,7 @@
 import { addDays, addMonths, diffDays, startOfMonth, type DateRange } from "../dates";
 import { sumCents } from "../money";
 import { applyFilters, creditCardSummary, installmentPurchases, isTransfer, type AccountBalance, type BankBill, type CardInfo, type FinCategory, type FinTx } from "./core";
+import { PENDING_CANCEL_PREFIX } from "./refunded-plans";
 import { slotIndexAt, timeline, usesBankDates, type Slot } from "./cycles";
 
 /** Bank-linked card whose bills were never asked for: the first sync is still learning it. */
@@ -147,9 +148,25 @@ export function projectInstallments(card: CardInfo, txs: FinTx[], today: string)
   return added.length ? [...txs, ...added] : txs;
 }
 
-/** What the card screens work on: installments moved to their charge date, then the previstas. */
+/**
+ * A plan the person cancelled (finance/refunded-plans.ts): its pending installments leave the view, and what is left of
+ * the purchase (the installment the bank charged) is an ordinary row, so no plan, "n de N" or prevista follows from it.
+ * Derived on every read from `card.dismissedProjections`; nothing stored changes.
+ */
+function withoutCancelledPlans(card: CardInfo, txs: FinTx[]): FinTx[] {
+  const keys = new Set((card.dismissedProjections ?? []).filter((k) => k.startsWith(PENDING_CANCEL_PREFIX)).map((k) => k.slice(PENDING_CANCEL_PREFIX.length)));
+  if (!keys.size) return txs;
+  // Only rows the bank still lists as pending: if one is confirmed later, it is a real charge and counts again.
+  const gone = new Set(txs.filter((t) => keys.has(t.id) && t.bankStatus === "pending").map((t) => t.id));
+  if (!gone.size) return txs;
+  const mine = txs.filter((t) => t.accountId === card.accountId);
+  const ordinary = new Set(installmentPurchases(mine).filter((rows) => rows.some((t) => gone.has(t.id))).flat().filter((t) => !gone.has(t.id)).map((t) => t.id));
+  return txs.filter((t) => !(t.accountId === card.accountId && gone.has(t.id))).map((t) => (ordinary.has(t.id) ? { ...t, installmentNumber: null, installmentTotal: null } : t));
+}
+
+/** What the card screens work on: cancelled plans removed, installments moved to their charge date, then the previstas. */
 export function cardView(card: CardInfo, txs: FinTx[], today: string): FinTx[] {
-  return projectInstallments(card, chargeDated(card, txs, today), today);
+  return projectInstallments(card, chargeDated(card, withoutCancelledPlans(card, txs), today), today);
 }
 
 /** cardView for every card: what pages pass to anything that places entries in bills or forecasts installments. */
