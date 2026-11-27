@@ -2,7 +2,7 @@
 // the person can exclude it (stored, scoped to their own cards), and when the bank sends 2/4 later it replaces the
 // prevista without counting twice. Synthetic values.
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { createUser } from "@/lib/auth/users";
 import { dismissProjection, restoreProjections } from "@/lib/card-reconciliation";
@@ -30,6 +30,13 @@ let db: Awaited<ReturnType<typeof testDb>>;
 let userId: string;
 let state: FakeState;
 let client: PluggyClient;
+
+// The loaders default to the real today, so the clock is frozen: only Date, never the timers the database needs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-23T15:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
 
 beforeEach(async () => {
   db = await testDb();

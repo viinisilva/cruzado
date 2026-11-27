@@ -1,6 +1,6 @@
 // Contract follows docs.pluggy.ai; the provider is faked at the fetch boundary, so request building is exercised too.
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { accountBalances, consolidatedBalance } from "@/lib/finance/core";
 import { loadAccounts, loadTransactions } from "@/lib/data/repo";
@@ -76,6 +76,13 @@ let db: Awaited<ReturnType<typeof testDb>>;
 let userId: string;
 let state: State;
 let client: PluggyClient;
+
+// The loaders default to the real today, so the clock is frozen: only Date, never the timers the database needs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-30T15:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
 
 beforeEach(async () => {
   db = await testDb();
