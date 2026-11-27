@@ -1,6 +1,6 @@
 # Ligar o webhook da Pluggy
 
-Situação em 26/11/2026: **desligado em produção**; a verificação por assinatura está no código, não publicada. O código está pronto e testado; falta só a configuração, que é sua. Nada aqui foi registrado ou alterado por mim.
+Situação em 26/11/2026: **ligado em produção**, com verificação por assinatura. Cadastrado no Dashboard da Pluggy (aplicação Tostão, eventos "all") e testado com um item sandbox: 4 eventos entregues de primeira. O texto abaixo explica como foi feito e como desligar.
 
 ## Por que ligar
 
@@ -21,7 +21,7 @@ Toda sincronização, venha do webhook, do cron ou do botão, termina com a cali
 | Script de registro (uma vez) | `scripts/pluggy-webhook.ts` |
 | Drenagem da fila pelo cron | `/api/cron/agents` e `/api/cron/banks` |
 
-## Como a rota prova a origem (código novo, 26/11, não publicado)
+## Como a rota prova a origem
 
 O formato do `PLUGGY_WEBHOOK_SECRET` escolhe o modo (fonte: docs.pluggy.ai, `developer-tools/webhook-security`):
 
@@ -34,7 +34,7 @@ A API `POST /webhooks` exige "API management" habilitado (senão 403). O plano g
 
 ## O que você precisa fazer (só depois de o código estar publicado)
 
-1. Na aplicação da Pluggy **cujas credenciais estão na Vercel** (há "Pluggy Demo App" e "Tostão"; qual a produção usa não está confirmado), no Dashboard, como Owner: **Generate signing secret**. O valor aparece uma vez.
+1. Na aplicação da Pluggy **cujas credenciais estão na Vercel** (a produção usa a "Tostão", confirmado em 26/11/2026), no Dashboard, como Owner: **Generate signing secret**. O valor aparece uma vez.
 2. Copie direto para a Vercel, pela interface: `PLUGGY_WEBHOOK_SECRET`, só em *Production*, como *Sensitive*. Faça redeploy.
 3. Só então, no Dashboard › Webhooks, cadastre `https://cruzado.vercel.app/api/webhooks/pluggy` (o domínio novo: o antigo redireciona e a Pluggy conta redirecionamento como falha).
 4. Na página Events do Dashboard, reenvie um evento e confira o 200. Um 401 é segredo diferente entre o Dashboard e a Vercel.
