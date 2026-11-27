@@ -1,6 +1,6 @@
 # Ligar o webhook da Pluggy
 
-Situação em 17/11/2026: **desligado**. O código está pronto e testado; falta só a configuração, que é sua. Nada aqui foi registrado ou alterado por mim.
+Situação em 26/11/2026: **desligado em produção**; a verificação por assinatura está no código, não publicada. O código está pronto e testado; falta só a configuração, que é sua. Nada aqui foi registrado ou alterado por mim.
 
 ## Por que ligar
 
@@ -21,21 +21,25 @@ Toda sincronização, venha do webhook, do cron ou do botão, termina com a cali
 | Script de registro (uma vez) | `scripts/pluggy-webhook.ts` |
 | Drenagem da fila pelo cron | `/api/cron/agents` e `/api/cron/banks` |
 
-A Pluggy não assina as entregas. A única prova de origem é o cabeçalho `Authorization: Bearer <segredo>`, que o script registra junto com a URL.
+## Como a rota prova a origem (código novo, 26/11, não publicado)
 
-## O que você precisa fazer
+O formato do `PLUGGY_WEBHOOK_SECRET` escolhe o modo (fonte: docs.pluggy.ai, `developer-tools/webhook-security`):
 
-1. **Gerar um segredo** longo e aleatório (por exemplo, 48 caracteres). Não reutilize nenhum outro.
-2. **Na Vercel**, em Settings › Environment Variables do projeto, criar `PLUGGY_WEBHOOK_SECRET` com esse valor, só em *Production*.
-3. **Fazer um deploy** (ou redeploy) para a variável valer. Antes disso a rota responde `503 not configured`, o que é o esperado.
-4. **Registrar o webhook** uma única vez, numa máquina sua, com as credenciais de produção da Pluggy:
+- **`whsec_…` (recomendado):** o segredo de assinatura gerado no Dashboard da Pluggy. Cada entrega traz `X-Pluggy-Signature: t=<unix>,v1=<hex>`, o HMAC-SHA256 de `<t>.<corpo cru>` com o segredo inteiro. A rota recusa assinatura errada, corpo alterado e `t` a mais de 5 minutos do relógio (401). Repetição: cada reenvio tem `t` novo, então quem impede guardar duas vezes é o `eventId`, que é único no banco.
+- **Qualquer outro valor:** o modo antigo, com o cabeçalho `Authorization: Bearer <segredo>` definido no cadastro.
+- **Sem segredo:** 503, nunca aceita.
+- Depois de provada a origem: evento de outro `clientId` é ignorado (200), há limite de 300 entregas por minuto (429, que a Pluggy reenvia) e corpo acima de 64 KB dá 413.
 
-   ```bash
-   PLUGGY_CLIENT_ID=... PLUGGY_CLIENT_SECRET=... PLUGGY_WEBHOOK_SECRET=... APP_URL=https://<seu-domínio> npx tsx scripts/pluggy-webhook.ts
-   ```
+A API `POST /webhooks` exige "API management" habilitado (senão 403). O plano gratuito pode não ter, então o caminho é o **Dashboard**, sem script e sem segredo no terminal.
 
-   O script recusa URL sem `https://`. Rodar de novo cria um segundo webhook: confira no painel da Pluggy antes.
-5. **Conferir**: no painel da Pluggy (Webhooks), o evento de teste deve receber `200 ok`. Um `401` significa segredo diferente entre a Vercel e o registro.
+## O que você precisa fazer (só depois de o código estar publicado)
+
+1. Na aplicação da Pluggy **cujas credenciais estão na Vercel** (há "Pluggy Demo App" e "Tostão"; qual a produção usa não está confirmado), no Dashboard, como Owner: **Generate signing secret**. O valor aparece uma vez.
+2. Copie direto para a Vercel, pela interface: `PLUGGY_WEBHOOK_SECRET`, só em *Production*, como *Sensitive*. Faça redeploy.
+3. Só então, no Dashboard › Webhooks, cadastre `https://cruzado.vercel.app/api/webhooks/pluggy` (o domínio novo: o antigo redireciona e a Pluggy conta redirecionamento como falha).
+4. Na página Events do Dashboard, reenvie um evento e confira o 200. Um 401 é segredo diferente entre o Dashboard e a Vercel.
+
+A Pluggy não entrega nada antes do passo 3, então a produção nunca fica com webhook quebrado. Os dois crons diários continuam como reserva.
 
 ## Como desligar
 

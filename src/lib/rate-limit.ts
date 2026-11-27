@@ -7,6 +7,8 @@ export const LIMITS = {
   chat: { max: 20, windowMs: 60_000 },
   import: { max: 10, windowMs: 60_000 },
   sync: { max: 5, windowMs: 60_000 },
+  // Pluggy deliveries, counted only after the proof of origin. Generous: a sync can announce many transactions.
+  webhook: { max: 300, windowMs: 60_000 },
   mcp: { max: 60, windowMs: 60_000 },
   mcpAuth: { max: 120, windowMs: 60_000 },
   capture: { max: 30, windowMs: 60 * 60_000 },
