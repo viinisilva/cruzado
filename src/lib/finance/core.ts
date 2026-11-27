@@ -281,7 +281,7 @@ export function installmentPurchases(txs: FinTx[]): FinTx[][] {
     months.set(started, [...(months.get(started) ?? []), t]);
     stores.set(key, months);
   }
-  return [...stores.values()].flatMap((months) => {
+  const exact = [...stores.values()].flatMap((months) => {
     const purchases: { month: string; rows: FinTx[] }[] = [];
     for (const [month, rows] of [...months].sort(([a], [b]) => a.localeCompare(b))) {
       const last = purchases.at(-1);
@@ -295,6 +295,39 @@ export function installmentPurchases(txs: FinTx[]): FinTx[][] {
     }
     return purchases.map((p) => p.rows);
   });
+  return joinSpellings(exact);
+}
+
+/** The same store as the bank spells it in two places: lower case, accents folded (São = Sao), no spaces, "*" or punctuation. */
+const spelling = (merchant: string) => merchant.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** A prefix shorter than this proves nothing ("mercadopago*" starts many sellers). */
+export const MIN_PREFIX_CHARS = 8;
+
+/**
+ * A pending row often carries a truncated description ("LOJA*MERC" for "LOJA*MERCADOLIVRE"), which put it in a plan
+ * of its own and left the full one waiting for an installment that had already arrived. Two purchases of one card
+ * and one number of installments are one when one name starts the other, the amounts differ by no more than the
+ * rounding of the split (a cent per installment after the first), they began in the same or neighbouring months and
+ * no installment number appears in both. Nothing is stored: the join exists only while the plans are calculated.
+ */
+function joinSpellings(purchases: FinTx[][]): FinTx[][] {
+  const info = purchases.map((rows) => {
+    const r = rows[0]!;
+    return { rows, account: r.accountId, total: r.installmentTotal!, name: spelling(r.merchant), cents: -r.amountCents, month: addMonths(`${r.date.slice(0, 7)}-01`, 1 - r.installmentNumber!).slice(0, 7) };
+  });
+  const out: typeof info = [];
+  for (const p of info) {
+    const mate = out.find((q) => {
+      const [short, long] = p.name.length <= q.name.length ? [p.name, q.name] : [q.name, p.name];
+      const monthsApart = Math.abs((Number(p.month.slice(0, 4)) * 12 + Number(p.month.slice(5))) - (Number(q.month.slice(0, 4)) * 12 + Number(q.month.slice(5))));
+      return q.account === p.account && q.total === p.total && short.length >= MIN_PREFIX_CHARS && long.startsWith(short) && Math.abs(q.cents - p.cents) <= p.total - 1 && monthsApart <= 1 && !q.rows.some((a) => p.rows.some((b) => a.installmentNumber === b.installmentNumber));
+    });
+    if (mate) {
+      mate.rows = [...mate.rows, ...p.rows];
+      if (p.name.length > mate.name.length) mate.name = p.name;
+    } else out.push({ ...p });
+  }
+  return out.map((p) => p.rows);
 }
 
 /**
