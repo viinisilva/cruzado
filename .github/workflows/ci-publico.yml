@@ -1,0 +1,27 @@
+name: CI
+# Roda no repositório público (viinisilva/cruzado). Os testes que dependem de faturas reais do autor ficam só no repositório
+# privado, então aqui rodam todos os testes que vieram na cópia pública, sem pular nenhum.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  testes:
+    # Este arquivo também existe no repositório privado, que tem o próprio workflow (testes.yml).
+    if: github.repository == 'viinisilva/cruzado'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { TZ: America/Sao_Paulo }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      # next-env.d.ts (tipos de imagem) e .next/types não são versionados: gera sem rodar o build.
+      - run: npx next typegen
+      - run: npm run typecheck
+      - run: npx vitest run tests/unit tests/integration

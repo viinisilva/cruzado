@@ -33,7 +33,8 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 export const EXCLUDED = [
   "tests/corpus/",
   ".claude/",
-  // CI of the private repository only (tests that use the owner's real bills are not in the public copy).
+  // CI of the private repository only (tests that use the owner's real bills are not in the public copy). The public
+  // repository has its own workflow, the one entry of ALLOWED below.
   ".github/",
   ".data/",
   ".private/",
@@ -61,7 +62,11 @@ export const EXCLUDED = [
   "tests/unit/reconciliation-report-elo.test.ts",
 ];
 
+/** Files that stay in the public copy even though a prefix of EXCLUDED covers them. */
+export const ALLOWED = [".github/workflows/ci-publico.yml"];
+
 export function isExcluded(file: string): boolean {
+  if (ALLOWED.includes(file)) return false;
   return EXCLUDED.some((p) => (p.endsWith("/") ? file.startsWith(p) : p.includes("*") ? new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(file) : file === p));
 }
 
