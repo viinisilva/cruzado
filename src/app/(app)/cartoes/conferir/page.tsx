@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth/session";
 import { cardHref, parseCardMonth } from "@/lib/card-query";
 import { loadAccounts, loadCards, loadCategories, loadTransactions } from "@/lib/data/repo";
 import { formatDateBR, formatDayMonth, formatMonthYear, todayInSaoPaulo } from "@/lib/dates";
+import { cardAttention } from "@/lib/finance/card-attention";
 import { checkStatement, type CheckFlag, type CheckRow, type ExcludedReason, type IncludedReason } from "@/lib/finance/card-check";
 import { PENDING_CANCEL_PREFIX } from "@/lib/finance/refunded-plans";
 import { cardStatements, closingText, installmentLabel, nextStatement, PROJECTION_MATCH_CENTS } from "@/lib/finance/cards";
@@ -209,6 +210,8 @@ export default async function CheckStatementPage({ searchParams }: { searchParam
     );
   }
   const st = check.statement;
+  // Only points out; nothing is applied from here. Looks at the whole card, not just this month's bill.
+  const attention = cardAttention(card, txs, today);
   // Paid early, the bank shows the balance left: the bill's value is the sum of its entries, and nothing diverges.
   const gap = st.paidEarly ? 0 : st.bankTotalCents !== null ? st.bankTotalCents - st.computedCents : null;
   const monthName = formatMonthYear(`${month}-01`);
@@ -289,6 +292,18 @@ export default async function CheckStatementPage({ searchParams }: { searchParam
           ) : null}
           </details>
         </Card>
+
+        {attention.length ? (
+          <Notice tone="attention" title={attention.length === 1 ? "Um ponto para olhar" : `${attention.length} pontos para olhar`}>
+            <ul className="mt-1 grid gap-2">
+              {attention.map((p) => (
+                <li key={`${p.kind}:${p.txId}`}>
+                  {p.text} <Link className={link} href={`/transacoes/${p.txId}`}>Ver lançamento</Link>
+                </li>
+              ))}
+            </ul>
+          </Notice>
+        ) : null}
 
         {check.divergence ? (
           <Notice tone="attention" title="Motivo provável da diferença">
