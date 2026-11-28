@@ -19,7 +19,8 @@
 //   - the e-mail of `git config user.email`;
 //   - something that looks like a secret (keys, tokens, connection strings with a password);
 //   - any image, PDF or other binary file (screenshots can show real data and cannot be read by this check),
-//     except the PNGs of docs/readme/, which are generated only from the public demo (cruzado-demo.vercel.app).
+//     except the PNGs and the GIF of docs/readme/ (made only from the public demo, cruzado-demo.vercel.app, or drawn without
+//     any data, like the banners) and the PNGs of src/components/landing/img/.
 // Problems are reported by file and line, never by the value found, so the report itself can be shared.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -66,13 +67,22 @@ export function isExcluded(file: string): boolean {
 
 const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|woff2?|ttf|otf|mp4|mov|sqlite|db)$/i;
 
-/** Screenshots of the public demo, for the README (docs/readme/) and the landing page (src/components/landing/img/). Flat, PNG only. */
+/**
+ * Images made only from the public demo (screenshots, one GIF) or drawn without any data (README banners), for the README
+ * (docs/readme/: PNG or GIF) and the landing page (src/components/landing/img/: PNG). Flat folders, no sub-folders.
+ */
 export function isReviewedImage(file: string): boolean {
-  return /^(docs\/readme|src\/components\/landing\/img)\/[a-z0-9][a-z0-9-]*\.png$/.test(file);
+  return /^docs\/readme\/[a-z0-9][a-z0-9-]*\.(png|gif)$/.test(file) || /^src\/components\/landing\/img\/[a-z0-9][a-z0-9-]*\.png$/.test(file);
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const isPng = (buf: Buffer) => buf.subarray(0, 8).equals(PNG_SIGNATURE);
+export const isGif = (buf: Buffer) => ["GIF87a", "GIF89a"].includes(buf.subarray(0, 6).toString("latin1"));
+/** What is wrong with a reviewed image, if anything: the content must be the type the extension says. */
+export function imageProblem(file: string, buf: Buffer): string | null {
+  const gif = file.endsWith(".gif");
+  return (gif ? isGif(buf) : isPng(buf)) ? null : gif ? "não é um GIF de verdade" : "não é um PNG de verdade";
+}
 
 /** Author and committer of every public commit (the account's GitHub no-reply address). */
 export const PUBLIC_AUTHOR = { name: "viinisilva", email: "142683452+viinisilva@users.noreply.github.com" };
@@ -224,7 +234,7 @@ async function updateHistory(amounts: RegExp[], words: string[]) {
     isExcluded,
     author: PUBLIC_AUTHOR,
     checkFile(file: string, content: Buffer): string[] {
-      if (isReviewedImage(file)) return isPng(content) ? [] : ["não é um PNG de verdade"];
+      if (isReviewedImage(file)) return [imageProblem(file, content)].filter((x): x is string => !!x);
       if (BINARY.test(file)) return ["arquivo binário (imagem, PDF…): não pode ser verificado"];
       return scanText(file, content.toString("utf8"), amounts, words).map((f) => f.kind);
     },
@@ -295,7 +305,8 @@ async function main() {
     const buf = execFileSync("git", ["show", `HEAD:${f}`], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
     contents.set(f, buf);
     if (isReviewedImage(f)) {
-      if (!isPng(buf)) findings.push({ file: f, line: 0, kind: "não é um PNG de verdade" });
+      const bad = imageProblem(f, buf);
+      if (bad) findings.push({ file: f, line: 0, kind: bad });
       continue;
     }
     findings.push(...scanText(f, buf.toString("utf8"), amounts, words));

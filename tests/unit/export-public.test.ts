@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { amountPatterns, isExcluded, isPng, isReviewedImage, PUBLIC_AUTHOR, scanText, writePublicCopy } from "../../scripts/export-public";
+import { amountPatterns, imageProblem, isExcluded, isPng, isReviewedImage, PUBLIC_AUTHOR, scanText, writePublicCopy } from "../../scripts/export-public";
 
 const kinds = (text: string, amounts: RegExp[] = [], words: string[] = []) => scanText("f", text, amounts, words).map((f) => f.kind);
 
@@ -40,8 +40,17 @@ describe("isExcluded", () => {
 });
 
 describe("isReviewedImage", () => {
-  it.each(["docs/readme/inicio-celular.png", "docs/readme/cartoes-1440.png", "src/components/landing/img/inicio-celular.png"])("lets %s through", (f) => expect(isReviewedImage(f)).toBe(true));
-  it.each(["docs/readme/a.jpg", "docs/readme/sub/a.png", "docs/redesign/a.png", "public/docs/readme/a.png", "docs/readme/../x.png", "src/components/landing/img/sub/a.png", "src/components/a.png"])("still blocks %s", (f) => expect(isReviewedImage(f)).toBe(false));
+  it.each(["docs/readme/inicio-celular.png", "docs/readme/cartoes-1440.png", "docs/readme/conferir-fatura.gif", "src/components/landing/img/inicio-celular.png"])("lets %s through", (f) => expect(isReviewedImage(f)).toBe(true));
+  it.each(["docs/readme/a.jpg", "docs/readme/sub/a.png", "docs/readme/a.svg", "src/components/landing/img/a.gif", "docs/redesign/a.png", "public/docs/readme/a.png", "docs/readme/../x.png", "src/components/landing/img/sub/a.png", "src/components/a.png"])("still blocks %s", (f) => expect(isReviewedImage(f)).toBe(false));
+});
+
+describe("imageProblem", () => {
+  it("wants the content to be the type the extension says", () => {
+    expect(imageProblem("docs/readme/a.gif", Buffer.from("GIF89a...."))).toBeNull();
+    expect(imageProblem("docs/readme/a.gif", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toMatch(/GIF/);
+    expect(imageProblem("docs/readme/a.png", Buffer.from("GIF89a"))).toMatch(/PNG/);
+    expect(imageProblem("docs/readme/a.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBeNull();
+  });
 });
 
 describe("isPng", () => {
