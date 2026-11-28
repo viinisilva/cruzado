@@ -53,7 +53,9 @@ export type Plan = {
 };
 
 const TRAILER = /^[A-Za-z][A-Za-z0-9-]*: \S/;
-const INTERNAL_TRAILER = /^(Exportado-de|Change-Id|Claude-Session|Session-Id):/i;
+// Trailers that are session metadata, not text the author wrote: removed from the public message. "Co-Authored-By" is kept
+// (it is honest credit). A trailer is dropped when its key mentions a session or its value links to a Claude session.
+const INTERNAL_TRAILER = /^(Exportado-de|Change-Id):|^[A-Za-z0-9-]*session[A-Za-z0-9-]*:|^[A-Za-z0-9-]+:.*claude\.ai\/(code|chat|share)\//i;
 const MARKER = /^Exportado-de: ([0-9a-f]{40})\s*$/m;
 
 function git(cwd: string, args: string[], env?: Record<string, string>): string {
@@ -65,7 +67,9 @@ function gitBuf(cwd: string, args: string[], input?: Buffer): Buffer {
 
 /** Tira os trailers internos e acrescenta "Exportado-de" (e a nota dos commits juntados). */
 export function publicMessage(raw: string, exportedFrom: string, joinedNote: string[] = []): string {
-  const paragraphs = raw.replace(/\r\n/g, "\n").trim().split(/\n{2,}/);
+  // A session link on a line of its own (the usual footer) goes too, wherever it is.
+  const text = raw.replace(/\r\n/g, "\n").split("\n").filter((l) => !/claude\.ai\/(code|chat|share)\//i.test(l)).join("\n");
+  const paragraphs = text.trim().split(/\n{2,}/);
   let trailers: string[] = [];
   const last = paragraphs[paragraphs.length - 1]!.split("\n");
   if (paragraphs.length > 1 && last.every((l) => TRAILER.test(l))) {
@@ -150,6 +154,7 @@ export function planHistory(opts: { repo: string; publicRepo: string; since: str
   const plan: Plan = { since, head, total: shas.length, commits: [], skipped: [], pending: [] };
   let prev = baseline;
   let joined: Joined[] = [];
+  const badMessages: string[] = [];
   for (const sha of shas) {
     const [authorDate, committerDate, subject, ...rest] = git(repo, ["show", "-s", "--format=%aI%x1f%cI%x1f%s%x1f%B", sha]).split("\x1f");
     const raw = rest.join("\x1f");
@@ -163,18 +168,22 @@ export function planHistory(opts: { repo: string; publicRepo: string; since: str
     }
     const reasons: string[] = [];
     for (const [p, e] of snap) for (const k of kindsOf(p, e)) reasons.push(`${p}: ${k}`);
-    const msgKinds = rules.checkMessage(raw);
-    for (const k of msgKinds) reasons.push(`mensagem: ${k}`);
     if (reasons.length) {
-      joined.push({ sha, subject: msgKinds.length ? "(mensagem omitida pelo check)" : subject!, reasons });
+      joined.push({ sha, subject: subject!, reasons });
       continue;
     }
     const note = joined.length
       ? ["Inclui também, por não terem passado isoladamente na verificação de privacidade:", ...joined.map((j) => `- ${j.subject} (${j.sha.slice(0, 7)})`)]
       : [];
-    plan.commits.push({ sha, subject: subject!, message: publicMessage(raw, sha, note), authorDate: authorDate!, committerDate: committerDate!, changes, joined, snapshot: snap });
+    const message = publicMessage(raw, sha, note);
+    // A message is never rewritten: if it trips the check, nothing is exported until the author fixes it.
+    for (const k of rules.checkMessage(message)) badMessages.push(`${sha.slice(0, 7)} (${subject}): mensagem com ${k}`);
+    plan.commits.push({ sha, subject: subject!, message, authorDate: authorDate!, committerDate: committerDate!, changes, joined, snapshot: snap });
     prev = snap;
     joined = [];
+  }
+  if (badMessages.length) {
+    throw new Error(`BLOQUEADO: mensagem de commit com termo privado; nada foi exportado e o script nunca reescreve mensagem.\n  ${badMessages.join("\n  ")}`);
   }
   plan.pending = joined;
   return plan;

@@ -50,6 +50,8 @@ export const EXCLUDED = [
   "docs/BANCOS_*",
   // Lock file of the developer's Claude Code skills: says nothing about the app.
   "skills-lock.json",
+  // Instructions for the developer's own Claude Code sessions (they name private documents).
+  "CLAUDE.md",
   // Security review with open risks and pending manual steps, and the plan for guests with its pending items.
   "docs/SECURITY_REVIEW.md",
   "docs/USO_COMPARTILHADO.md",
@@ -201,6 +203,22 @@ export function writePublicCopy(dest: string, contents: Map<string, Buffer>, opt
   return true;
 }
 
+/** Private document names, deploy ids, local paths and amounts in R$: never in a public commit message. */
+const PRIVATE_IN_MESSAGE: [string, RegExp][] = [
+  ["nome de documento privado", /HANDOFF|BANCOS_|CALIBRA[CÇ][AÃ]O|\.private\b/i],
+  ["link de sessão do Claude", /claude\.ai\/(code|chat|share)\//i],
+  ["id de deploy ou projeto da Vercel", /\b(dpl|prj)_[A-Za-z0-9]/],
+  ["caminho local", /\b[A-Za-z]:\\|\/(c|Users|home)\/[A-Za-z0-9_.-]+\//],
+  ["valor em reais", /R\$\s?\d/],
+];
+
+/** Kinds of problem in a commit message (never the value): the file checks plus the private terms above. */
+export function messageProblems(message: string, amounts: RegExp[], words: string[]): string[] {
+  const kinds = scanText("mensagem", message, amounts, words).map((f) => f.kind);
+  for (const [kind, re] of PRIVATE_IN_MESSAGE) if (re.test(message)) kinds.push(kind);
+  return [...new Set(kinds)];
+}
+
 export function privateWords(): string[] {
   const words: string[] = [];
   try {
@@ -243,7 +261,7 @@ async function updateHistory(amounts: RegExp[], words: string[]) {
       if (BINARY.test(file)) return ["arquivo binário (imagem, PDF…): não pode ser verificado"];
       return scanText(file, content.toString("utf8"), amounts, words).map((f) => f.kind);
     },
-    checkMessage: (message: string) => scanText("mensagem", message, amounts, words).map((f) => f.kind),
+    checkMessage: (message: string) => messageProblems(message, amounts, words),
   };
   // Segunda barreira, a mesma do --update: grava o retrato numa pasta temporária e o varre de forma independente.
   const independentCheck = (files: Map<string, Buffer>): string[] => {

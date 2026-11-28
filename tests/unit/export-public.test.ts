@@ -35,7 +35,7 @@ describe("scanText", () => {
 });
 
 describe("isExcluded", () => {
-  it.each(["tests/corpus/banks/x/y.json", "docs/HANDOFF.md", "docs/DIAGNOSTICO_2026-11-17.md", "docs/redesign/v3/a.png", ".claude/launch.json", "tests/unit/classify.test.ts", "skills-lock.json", "docs/SECURITY_REVIEW.md", "docs/USO_COMPARTILHADO.md", "docs/BANCOS_2026-11.md", "tests/unit/reconciliation-report-elo.test.ts", ".github/workflows/testes.yml"])("leaves out %s", (f) => expect(isExcluded(f)).toBe(true));
+  it.each(["tests/corpus/banks/x/y.json", "CLAUDE.md", "docs/HANDOFF.md", "docs/DIAGNOSTICO_2026-11-17.md", "docs/redesign/v3/a.png", ".claude/launch.json", "tests/unit/classify.test.ts", "skills-lock.json", "docs/SECURITY_REVIEW.md", "docs/USO_COMPARTILHADO.md", "docs/BANCOS_2026-11.md", "tests/unit/reconciliation-report-elo.test.ts", ".github/workflows/testes.yml"])("leaves out %s", (f) => expect(isExcluded(f)).toBe(true));
   it.each(["src/app/page.tsx", "docs/ARCHITECTURE.md", "tests/unit/finance.test.ts", ".env.example", ".github/workflows/ci-publico.yml"])("keeps %s", (f) => expect(isExcluded(f)).toBe(false));
   it("lets only the public workflow out of .github/", () => {
     for (const f of [".github/workflows/testes.yml", ".github/workflows/ci-publico.yml.bak", ".github/dependabot.yml"]) expect(isExcluded(f)).toBe(true);

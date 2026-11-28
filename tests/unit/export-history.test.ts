@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyHistory, describePlan, findMarker, planHistory, publicMessage, type Rules } from "../../scripts/export-history";
-import { writePublicCopy } from "../../scripts/export-public";
+import { messageProblems, writePublicCopy } from "../../scripts/export-public";
 
 const BAD = "SEGREDO-SINTETICO";
 const rules: Rules = {
@@ -25,6 +25,15 @@ describe("publicMessage", () => {
   });
   it("does not take a subject that looks like a trailer for a trailer block", () => {
     expect(publicMessage("Bancos: algo", sha)).toBe(`Bancos: algo\n\nExportado-de: ${sha}\n`);
+  });
+  it("removes session trailers and session links, but keeps Co-Authored-By", () => {
+    const raw = "Assunto\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nClaude-Session: abc123\nSession-Link: https://claude.ai/code/session_x";
+    expect(publicMessage(raw, sha)).toBe(`Assunto\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nExportado-de: ${sha}\n`);
+    expect(publicMessage("Assunto\n\nSee-Also: https://claude.ai/code/abc\nCo-Authored-By: X <x@example.test>", sha)).not.toContain("claude.ai");
+  });
+  it("removes a session link that stands alone in the footer or in the body", () => {
+    const out = publicMessage("Assunto\n\nCorpo.\nhttps://claude.ai/code/session_x\n\nCo-Authored-By: X <x@example.test>", sha);
+    expect(out).toBe(`Assunto\n\nCorpo.\n\nCo-Authored-By: X <x@example.test>\nExportado-de: ${sha}\n`);
   });
   it("puts the note about joined commits before the trailers", () => {
     const out = publicMessage("Assunto\n\nCo-Authored-By: X <x@example.test>", sha, ["Inclui também:", "- antes (1234567)"]);
@@ -161,16 +170,20 @@ describe("history export", () => {
     expect(findMarker(pub)).toBe(ok);
   });
 
-  it("blocks a commit whose message trips the check, without copying the message", () => {
+  it("refuses to export when the message of a commit that would be published trips the check, and rewrites nothing", () => {
     const base = commit(1, "Base", { "a.txt": "a" });
     publish(base);
-    const badMsg = commit(2, `Muda a (${BAD})`, { "a.txt": "b" });
-    const next = commit(3, "Muda b", { "b.txt": "b" });
-    const p = plan(base);
-    expect(p.commits.map((c) => c.sha)).toEqual([next]);
-    expect(p.commits[0]!.joined[0]).toMatchObject({ sha: badMsg, subject: "(mensagem omitida pelo check)", reasons: ["mensagem: segredo sintético"] });
-    expect(p.commits[0]!.message).not.toContain(BAD);
-    expect(p.commits[0]!.changes.map((c) => c.path)).toEqual(["a.txt", "b.txt"]);
+    commit(2, `Muda a (${BAD})`, { "a.txt": "b" });
+    commit(3, "Muda b", { "b.txt": "b" });
+    expect(() => plan(base)).toThrow(/BLOQUEADO[\s\S]*Muda a/);
+  });
+
+  it("does not look at the message of a commit that is skipped", () => {
+    const base = commit(1, "Base", { "a.txt": "a" });
+    publish(base);
+    commit(2, `Só nota privada (${BAD})`, { "privado/x.txt": "x" });
+    commit(3, "Muda", { "a.txt": "b" });
+    expect(plan(base).commits).toHaveLength(1);
   });
 
   it("drops a blocked commit that the next one reverts", () => {
@@ -226,4 +239,21 @@ describe("history export", () => {
     expect(findMarker(pub)).toBeNull();
     expect(plan(base).commits).toEqual([]);
   });
+});
+
+describe("messageProblems", () => {
+  it("lets a clean message through", () => expect(messageProblems("Corrige a soma da fatura\n\nCo-Authored-By: X <x@example.test>", [], [])).toEqual([]));
+  it.each([
+    ["Handoff do dia", "nome de documento privado"],
+    ["ver docs/HANDOFF.md", "nome de documento privado"],
+    ["registro em BANCOS_2026-11", "nome de documento privado"],
+    ["veja o arquivo .private/x", "nome de documento privado"],
+    ["deploy dpl_AbC123xyz", "id de deploy ou projeto da Vercel"],
+    ["salvo em C:\\dev\\x","caminho local"],
+    ["a fatura de R$ 12,34", "valor em reais"],
+    ["registro de calibração", "nome de documento privado"],
+    ["https://claude.ai/code/session_x", "link de sessão do Claude"],
+    ["em /c/dev/cruzado/x", "caminho local"],
+  ])("blocks %s", (m, kind) => expect(messageProblems(m, [], [])).toContain(kind));
+  it("also applies the private word list", () => expect(messageProblems("autor Fulano de Tal", [], ["fulano de tal"])).toEqual(["termo da lista privada"]));
 });
