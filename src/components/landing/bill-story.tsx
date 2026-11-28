@@ -8,8 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
 import { BANK_TOTAL_CENTS, BILL, PHASES, STEP_CLOSED, STEP_MATCHED, billSum, brl } from "./content";
 
-/** Which step of the story a scroll progress (0 to 1) shows. The last steps get a little more room. */
-const stepAt = (p: number) => Math.max(0, Math.min(STEP_MATCHED, Math.floor(p * (STEP_MATCHED + 1.4))));
+/**
+ * Which step of the story a scroll progress (0 to 1) shows. The last steps get a little more room. It starts at 1, so
+ * the first purchase is already in the bill (and the rest show as skeleton lines) when the story comes into view.
+ */
+const stepAt = (p: number) => Math.max(1, Math.min(STEP_MATCHED, Math.floor(p * (STEP_MATCHED + 1.4))));
 
 export function BillStory() {
   const track = useRef<HTMLDivElement>(null);
@@ -88,7 +91,14 @@ export function BillStory() {
               const undone = BILL.some((r) => r.undoes === row.id && step >= BILL.indexOf(r) + 1);
               const tag = row.kind === "phantom" ? (closed ? "Não cobrado pelo banco: fora da soma" : row.note) : row.note;
               return (
-                <li key={row.id} className="lp-row" data-state={!entered ? "hidden" : left ? "left" : "in"} data-kind={row.kind} data-undone={undone}>
+                <li
+                  key={row.id}
+                  className="lp-row"
+                  data-state={!entered ? "hidden" : left ? "left" : "in"}
+                  data-kind={row.kind}
+                  data-undone={undone}
+                  style={{ "--lp-skel-w": `${34 + ((i * 7) % 22)}%` } as React.CSSProperties}
+                >
                   <span className="lp-row-meta">{row.date}</span>
                   <span className="lp-row-name">{row.merchant}</span>
                   <span className="lp-row-value">{row.cents < 0 ? `− ${brl(-row.cents)}` : brl(row.cents)}</span>

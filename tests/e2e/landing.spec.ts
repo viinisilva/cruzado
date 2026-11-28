@@ -50,15 +50,27 @@ test("loads the landing page with its own title, headline and links", async ({ p
   const hero = page.getByRole("region", { name: "Seu dinheiro, com a prova de cada número." });
   await expect(hero.getByRole("link", { name: "Ver demonstração" })).toHaveAttribute("href", "https://cruzado-demo.vercel.app");
   await expect(hero.getByRole("link", { name: "Ver no GitHub" })).toHaveAttribute("href", "https://github.com/viinisilva/cruzado");
-  await expect(page.getByRole("link", { name: "LinkedIn", exact: true })).toHaveAttribute("href", "https://www.linkedin.com/in/viinicius-silva");
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "LinkedIn", exact: true })).toHaveAttribute("href", "https://www.linkedin.com/in/viinicius-silva");
+  // The author's signature says who wrote it, with the same links as the footer.
+  const why = page.getByRole("region", { name: "Por que eu criei o Cruzado" });
+  await expect(why.getByText("Estudante de Sistemas de Informação")).toBeVisible();
+  await expect(why.getByRole("link", { name: "LinkedIn", exact: true })).toHaveAttribute("href", "https://www.linkedin.com/in/viinicius-silva");
+  await expect(why.getByRole("link", { name: "GitHub", exact: true })).toHaveAttribute("href", "https://github.com/viinisilva");
+  await expect(why.getByRole("listitem")).toHaveText(["Estorno sem a compra", "Parcela que muda de mês", "Pendente que nunca é cobrado"]);
+  // For recruiters: problems solved, the stack in labelled groups, and one main way to the code.
+  const devs = page.getByRole("region", { name: "Para recrutadores e devs" });
+  await expect(devs.getByRole("heading", { level: 3 })).toHaveText(["Conciliação de fatura", "IA que não calcula", "Open Finance só leitura", "Testes que vigiam o tempo"]);
+  await expect(devs.locator("dt")).toHaveText(["Interface", "Dados", "Qualidade", "Integrações"]);
+  await expect(devs.getByRole("link", { name: "Ver o código no GitHub" })).toHaveAttribute("href", "https://github.com/viinisilva/cruzado");
   // Invitation only for now: a plain link to a conversation, no form.
   await expect(page.getByRole("link", { name: "Quero usar" })).toHaveAttribute("href", "#convite");
   const invite = page.getByRole("region", { name: "Quer usar o Cruzado?" });
   await expect(invite.getByRole("link", { name: "Pedir convite no LinkedIn" })).toHaveAttribute("href", "https://www.linkedin.com/in/viinicius-silva");
   await expect(page.locator("form")).toHaveCount(0);
-  // Drafts are called drafts here too, as on the login page and on the pages themselves.
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Privacidade (rascunho)" })).toHaveAttribute("href", "/privacidade");
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Termos (rascunho)" })).toHaveAttribute("href", "/termos");
+  // Privacy and terms are still drafts: the landing page does not link them, and shows no hand-typed test counts.
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: /Privacidade|Termos/ })).toHaveCount(0);
+  await expect(page.getByText(/rascunho/i)).toHaveCount(0);
+  await expect(page.getByText(/testes automatizados|telas no app/)).toHaveCount(0);
   // The FAQ opens with the keyboard, without scripts (details/summary).
   const faq = page.getByRole("region", { name: "Perguntas frequentes" });
   await faq.locator("summary", { hasText: "Vocês veem a minha senha do banco?" }).focus();
@@ -77,6 +89,26 @@ test("loads the landing page with its own title, headline and links", async ({ p
   await page.getByRole("contentinfo").getByRole("link", { name: "Entrar" }).click();
   await expect(page).toHaveURL(/\/entrar$/);
   await expect(page.getByRole("heading", { name: "Entrar", level: 1 })).toBeVisible();
+});
+
+test.describe("in the dark theme", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("the phone shows the dark screenshot and the page has its own dark surfaces", async ({ page }) => {
+    const { problems } = await open(page);
+    const phone = page.getByRole("img", { name: /Tela inicial do Cruzado no celular/ });
+    await expect(phone).toBeVisible();
+    await expect.poll(() => phone.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain("inicio-celular-escuro");
+    // Page, band and card are three different colors, not one black mass.
+    const colors = await page.evaluate(() => {
+      const bg = (el: Element | null) => (el ? getComputedStyle(el).backgroundColor : "");
+      return [bg(document.querySelector(".lp")), bg(document.querySelector(".lp-safe-grid")?.closest("section") ?? null), bg(document.querySelector(".lp-chat"))];
+    });
+    // Each one is an opaque color of its own (a transparent band would also count as "different").
+    for (const c of colors) expect(c).toMatch(/^rgb\(/);
+    expect(new Set(colors).size).toBe(3);
+    expect(problems).toEqual([]);
+  });
 });
 
 test("the link preview image is public", async ({ request }) => {

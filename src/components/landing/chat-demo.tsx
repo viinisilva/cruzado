@@ -1,7 +1,8 @@
 "use client";
 // A question being typed, the answer, then the evidence chips in a cascade. Plays once, when the chat scrolls into view.
 // The server renders the finished conversation; screen readers get it whole, and reduced motion shows it as is.
-// The fades are CSS transitions on data-phase (landing.css), so this island stays small.
+// The fades are CSS transitions on data-phase (landing.css), so this island stays small. Before the answer arrives, its
+// place shows a skeleton bubble and empty chips, and the question appears faint and is typed over: never an empty box.
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ListChecks, Tags, Wallet } from "lucide-react";
 
@@ -57,11 +58,11 @@ export function ChatDemo() {
     <div ref={ref} className="lp-chat" data-phase={phase} aria-label="Exemplo de conversa com dados fictícios" role="group">
       <p className="lp-bubble-q">
         <span className="sr-only">{QUESTION}</span>
-        {/* The untyped rest is there but invisible, so the bubble keeps its final size while the text appears. */}
+        {/* The untyped rest is there but faint, so the bubble keeps its final size while the text appears. */}
         <span aria-hidden>
           {QUESTION.slice(0, typed)}
           {phase === "typing" ? <span className="lp-caret" /> : null}
-          <span style={{ opacity: 0 }}>{QUESTION.slice(typed)}</span>
+          <span className="lp-ghost">{QUESTION.slice(typed)}</span>
         </span>
       </p>
 
@@ -81,7 +82,7 @@ export function ChatDemo() {
           {CHIPS.map(({ icon: Icon, text }, i) => (
             <li key={text} className="lp-chip" style={{ "--i": i } as React.CSSProperties}>
               <Icon size={15} aria-hidden />
-              {text}
+              <span>{text}</span>
             </li>
           ))}
         </ul>

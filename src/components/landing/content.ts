@@ -8,10 +8,6 @@ export const ARCHITECTURE_URL = "https://github.com/viinisilva/cruzado/blob/main
 export const LINKEDIN_URL = "https://www.linkedin.com/in/viinicius-silva";
 export const GITHUB_PROFILE_URL = "https://github.com/viinisilva";
 
-/** Tests that run, as of 22/11/2026: `npx vitest run` and `npx playwright test --list` (minus the 3 skipped on purpose). Update when the suite grows. */
-export const TESTS = { unitAndIntegration: 730, endToEnd: 151 };
-export const SCREENS = 19;
-
 export type BillRow = {
   id: string;
   merchant: string;
@@ -66,10 +62,38 @@ export function billSum(step: number): number {
 
 export const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-/** "Por que eu criei o Cruzado", in the author's voice, reviewed by the author on 22/11/2026. */
-export const WHY = [
-  "Sou estudante de Sistemas de Informação e queria uma coisa simples: entender para onde ia o meu dinheiro. Só que, quando fui conferir, a fatura do cartão não batia com a soma das compras que eu via. Tinha estorno que eu não sabia ligar à compra, parcela que mudava de mês e lançamento pendente que nunca chegava a ser cobrado.",
-  "Então comecei a construir um app que mostrasse a conta inteira, centavo por centavo, sem pedir a senha do banco e sem mexer no dinheiro. O Cruzado nasceu disso: primeiro para mim, e agora, aos poucos, para quem quiser usar também.",
+/** "Por que eu criei o Cruzado", in the author's words (28/11/2026). The three pains are the ones the bill story shows. */
+export const WHY = {
+  opening: "Eu queria entender para onde ia o meu dinheiro. Mas a fatura do cartão nunca batia com a soma das compras.",
+  pains: ["Estorno sem a compra", "Parcela que muda de mês", "Pendente que nunca é cobrado"],
+  closing: "Então construí o Cruzado: um app que mostra a conta inteira, centavo por centavo, sem pedir a senha do banco e sem mexer no dinheiro.",
+};
+
+export const AUTHOR = { name: "Vinicius Silva", initials: "VS", role: "Estudante de Sistemas de Informação" };
+
+/**
+ * "Para recrutadores e devs": problems the code solves. Each line was checked against the code on 28/11/2026:
+ * card conciliation (src/lib/card-reconciliation.ts, src/lib/finance/card-check.ts); the model only picks tools, the
+ * math is TypeScript in integer cents (src/lib/ai, src/lib/finance); the Pluggy webhook refuses any delivery without a
+ * valid signature or secret header and connection ids are stored with AES-256-GCM (src/app/api/webhooks/pluggy,
+ * src/lib/auth/crypto.ts); CI on every push and a weekly run with libfaketime +400 days (.github/workflows/testes.yml,
+ * private repository only).
+ */
+export const SOLVED = [
+  { title: "Conciliação de fatura", text: "Estornos, parcelas e pendentes conferidos com o total que o banco informa." },
+  { title: "IA que não calcula", text: "O modelo só escolhe a consulta. As contas são funções em TypeScript, em centavos inteiros." },
+  { title: "Open Finance só leitura", text: "O webhook só aceita eventos com origem comprovada, e os dados da conexão ficam cifrados." },
+  // The CI lives only in the private repository (.github/ stays out of the public copy), so the text says where it is.
+  // The weekly run is scheduled; its first run was started by hand on 28/11/2026 and passed (docs/HANDOFF.md).
+  { title: "Testes que vigiam o tempo", text: "No repositório privado, o CI roda lint, tipos e testes a cada push, e há uma rodada semanal agendada com o relógio 400 dias à frente." },
+];
+
+/** The stack, grouped. No counts: nothing here is a number typed by hand. */
+export const TECH = [
+  { label: "Interface", items: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS 4", "Motion"] },
+  { label: "Dados", items: ["PostgreSQL", "PGlite", "Drizzle ORM", "Zod"] },
+  { label: "Qualidade", items: ["Vitest", "Playwright", "GitHub Actions"] },
+  { label: "Integrações", items: ["Open Finance (Pluggy)", "Model Context Protocol", "Vercel"] },
 ];
 
 /** Short answers in plain language. They must stay true to what the app does (docs/SECURITY.md, docs/OPEN_FINANCE.md). */

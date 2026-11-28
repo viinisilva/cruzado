@@ -1,22 +1,23 @@
 // The landing page at "/": a static Server Component. Only five small islands run in the browser: the phone tilt,
 // the bill story, the chat, the light on the feature tiles and the pause button. Every amount and name is invented (content.ts).
-import Image from "next/image";
+import { getImageProps } from "next/image";
 import Link from "next/link";
-import { Bell, Eye, FileUp, KeyRound, Landmark, Lock, Plug, Plus, Trash2 } from "lucide-react";
+import { preload } from "react-dom";
+import { Bell, CalendarClock, Eye, FileUp, Hourglass, KeyRound, Landmark, Lock, Plug, Plus, Trash2, Undo2 } from "lucide-react";
 import { Logo } from "@/components/logo";
 import shot from "./img/inicio-celular.png";
+import shotDark from "./img/inicio-celular-escuro.png";
 import { BentoGlow } from "./bento-glow";
 import { BillStory } from "./bill-story";
 import { ChatDemo } from "./chat-demo";
-import { ARCHITECTURE_URL, DEMO_URL, FAQ, GITHUB_PROFILE_URL, LINKEDIN_URL, README_URL, REPO_URL, SCREENS, TESTS, WHY } from "./content";
+import { ARCHITECTURE_URL, AUTHOR, DEMO_URL, FAQ, GITHUB_PROFILE_URL, LINKEDIN_URL, README_URL, REPO_URL, SOLVED, TECH, WHY } from "./content";
 import { MotionToggle } from "./motion-toggle";
 import { Tilt } from "./tilt";
 
 const HEADLINE = "Seu dinheiro, com a prova de cada número.";
 const MICROPRINT = "CRUZADO SOMENTE LEITURA CADA NÚMERO COM A PROVA ".repeat(14);
-const TOTAL_TESTS = TESTS.unitAndIntegration + TESTS.endToEnd;
 
-const STACK = ["Next.js 16", "React 19", "TypeScript", "PostgreSQL", "PGlite", "Drizzle ORM", "Zod", "Tailwind CSS 4", "Motion", "Vitest", "Playwright", "Vercel", "Open Finance (Pluggy)", "Model Context Protocol"];
+const PAIN_ICONS = [Undo2, CalendarClock, Hourglass];
 
 function Coin({ className }: { className?: string }) {
   return (
@@ -40,6 +41,36 @@ function Rosette({ priority = false }: { priority?: boolean }) {
 
 function Count({ to, from = 0, digits, suffix = "" }: { to: number; from?: number; digits: number; suffix?: string }) {
   return <span className="lp-count" aria-hidden style={{ "--to": to, "--from": from, "--digits": digits, "--suffix": JSON.stringify(suffix) } as React.CSSProperties} />;
+}
+
+/**
+ * The phone shows the app in the visitor's theme: a <picture> picks the dark screenshot when the system is dark. Both
+ * come from the public demonstration (scripts/readme-shots.ts), so every amount on them is invented. Each one is
+ * preloaded with its theme's media query, so the browser fetches only the one it will show, as early as before.
+ */
+function PhoneShot() {
+  const common = {
+    alt: "Tela inicial do Cruzado no celular, com dados de exemplo: saldo disponível, cartões em aberto e pontos de atenção do mês.",
+    sizes: "(min-width: 900px) 280px, 260px",
+  };
+  const DARK = "(prefers-color-scheme: dark)";
+  const LIGHT = "(prefers-color-scheme: light)";
+  const {
+    props: { srcSet: dark, src: darkSrc },
+  } = getImageProps({ ...common, src: shotDark });
+  const {
+    props: { srcSet: light, ...img },
+  } = getImageProps({ ...common, src: shot, fetchPriority: "high", loading: "eager" });
+  preload(darkSrc, { as: "image", imageSrcSet: dark, imageSizes: common.sizes, media: DARK, fetchPriority: "high" });
+  preload(img.src, { as: "image", imageSrcSet: light, imageSizes: common.sizes, media: LIGHT, fetchPriority: "high" });
+  return (
+    <picture>
+      <source media={DARK} srcSet={dark} sizes={common.sizes} />
+      <source media={LIGHT} srcSet={light} sizes={common.sizes} />
+      {/* eslint-disable-next-line jsx-a11y/alt-text -- alt comes from getImageProps */}
+      <img {...img} />
+    </picture>
+  );
 }
 
 function Hero() {
@@ -80,13 +111,7 @@ function Hero() {
               <div className="lp-phone-float">
                 <div className="lp-phone">
                   <div className="lp-phone-screen">
-                    <Image
-                      src={shot}
-                      alt="Tela inicial do Cruzado no celular, com dados de exemplo: saldo disponível, cartões em aberto e pontos de atenção do mês."
-                      sizes="(min-width: 900px) 280px, 260px"
-                      priority
-                      placeholder="empty"
-                    />
+                    <PhoneShot />
                   </div>
                 </div>
               </div>
@@ -113,7 +138,7 @@ function Hero() {
             </p>
             <p className="lp-stat">
               <span className="lp-stat-value">Ao centavo</span>
-              <span className="lp-stat-label">cada fatura conferida com o total que o banco informou</span>
+              <span className="lp-stat-label">fatura conferida com o banco sempre que ele informa o total</span>
             </p>
           </div>
         </div>
@@ -201,7 +226,7 @@ function Features() {
 
           <article className="lp-tile lp-tile-bank">
             <span className="lp-glow" aria-hidden />
-            <Landmark size={26} aria-hidden style={{ color: "var(--primary)" }} />
+            <Landmark size={26} aria-hidden style={{ color: "var(--lp-icon)" }} />
             <h3 className="lp-h3">Open Finance, só leitura</h3>
             <p className="lp-body">Contas, saldos, cartões e faturas chegam pelo Open Finance. A permissão é só de leitura e você pode revogar quando quiser.</p>
             <div className="lp-tile-art lp-sync">
@@ -231,7 +256,7 @@ function Features() {
 
           <article className="lp-tile lp-tile-import">
             <span className="lp-glow" aria-hidden />
-            <FileUp size={26} aria-hidden style={{ color: "var(--primary)" }} />
+            <FileUp size={26} aria-hidden style={{ color: "var(--lp-icon)" }} />
             <h3 className="lp-h3">Extratos em CSV e OFX</h3>
             <p className="lp-body">Sem Open Finance, importe o arquivo do banco. Você vê a prévia antes, e lançamentos repetidos não entram duas vezes.</p>
             <div className="lp-tile-art lp-files">
@@ -242,7 +267,7 @@ function Features() {
 
           <article className="lp-tile lp-tile-hide">
             <span className="lp-glow" aria-hidden />
-            <Eye size={26} aria-hidden style={{ color: "var(--primary)" }} />
+            <Eye size={26} aria-hidden style={{ color: "var(--lp-icon)" }} />
             <h3 className="lp-h3">Ocultar valores</h3>
             <p className="lp-body">Um toque esconde os valores em todo o app, para abrir suas finanças em público sem mostrar quanto tem.</p>
             <div className="lp-tile-art lp-hide" aria-hidden>
@@ -253,7 +278,7 @@ function Features() {
 
           <article className="lp-tile lp-tile-mcp">
             <span className="lp-glow" aria-hidden />
-            <Plug size={26} aria-hidden style={{ color: "var(--primary)" }} />
+            <Plug size={26} aria-hidden style={{ color: "var(--lp-icon)" }} />
             <h3 className="lp-h3">Seus dados no Claude</h3>
             <p className="lp-body">Pelo MCP, o Claude Code ou o Claude Desktop consultam suas finanças com um token só de leitura, que você revoga quando quiser.</p>
             <p className="lp-tile-art lp-code">Quanto gastei com assinaturas este mês?</p>
@@ -325,7 +350,7 @@ function Security() {
         <ul className="lp-safe-list">
           {items.map(({ icon: Icon, title, text }) => (
             <li key={title} className="lp-safe-item">
-              <Icon size={22} aria-hidden style={{ color: "var(--primary)" }} />
+              <Icon size={22} aria-hidden style={{ color: "var(--lp-icon)" }} />
               <h3 className="lp-h3">{title}</h3>
               <p className="lp-body">{text}</p>
             </li>
@@ -341,18 +366,42 @@ function ForDevs() {
     <section className="lp-section" aria-labelledby="devs-title">
       <div className="lp-wrap">
         <div className="lp-dev lp-reveal">
-          <div style={{ display: "grid", gap: "1.25rem", alignContent: "start" }}>
+          <div className="lp-dev-head">
             <h2 id="devs-title" className="lp-h2">
               Para recrutadores e devs
             </h2>
-            <p className="lp-body">
-              Código aberto, com testes em cada camada. O modelo de IA nunca calcula: as contas são funções em TypeScript, em centavos inteiros,
-              e cada número vem com a evidência.
-            </p>
+            <p className="lp-body">O que dá trabalho num app de finanças, e como o Cruzado resolve.</p>
+          </div>
+          <ul className="lp-solved">
+            {SOLVED.map((item) => (
+              <li key={item.title} className="lp-solved-item">
+                <h3 className="lp-h3">{item.title}</h3>
+                <p className="lp-body">{item.text}</p>
+              </li>
+            ))}
+          </ul>
+          {/* No test or screen counts: a number typed by hand goes stale, and this page shows only numbers with a source. */}
+          <dl className="lp-tech">
+            {TECH.map((group) => (
+              <div key={group.label} className="lp-tech-row">
+                <dt>{group.label}</dt>
+                <dd>
+                  <ul className="lp-pills">
+                    {group.items.map((t) => (
+                      <li key={t} className="lp-pill">
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <div className="lp-dev-actions">
+            <a className="lp-btn lp-btn-solid" href={REPO_URL}>
+              Ver o código no GitHub
+            </a>
             <div className="lp-links">
-              <a className="lp-link" href={REPO_URL}>
-                Repositório no GitHub
-              </a>
               <a className="lp-link" href={README_URL}>
                 Ler o README
               </a>
@@ -360,49 +409,6 @@ function ForDevs() {
                 Arquitetura
               </a>
             </div>
-          </div>
-          <div style={{ display: "grid", gap: "2rem", alignContent: "start" }}>
-            <div className="lp-dev-numbers">
-              <p className="lp-dev-number">
-                <strong>
-                  <Count to={TOTAL_TESTS} digits={3} />
-                </strong>
-                <span className="lp-body">
-                  <span className="sr-only">{TOTAL_TESTS} </span>testes automatizados no total
-                </span>
-              </p>
-              <p className="lp-dev-number">
-                <strong>
-                  <Count to={TESTS.unitAndIntegration} digits={3} />
-                </strong>
-                <span className="lp-body">
-                  <span className="sr-only">{TESTS.unitAndIntegration} </span>testes de unidade e integração
-                </span>
-              </p>
-              <p className="lp-dev-number">
-                <strong>
-                  <Count to={TESTS.endToEnd} digits={3} />
-                </strong>
-                <span className="lp-body">
-                  <span className="sr-only">{TESTS.endToEnd} </span>testes de ponta a ponta, no celular e no computador
-                </span>
-              </p>
-              <p className="lp-dev-number">
-                <strong>
-                  <Count to={SCREENS} digits={2} />
-                </strong>
-                <span className="lp-body">
-                  <span className="sr-only">{SCREENS} </span>telas no app
-                </span>
-              </p>
-            </div>
-            <ul className="lp-pills" aria-label="Tecnologias">
-              {STACK.map((s) => (
-                <li key={s} className="lp-pill">
-                  {s}
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
       </div>
@@ -418,13 +424,36 @@ function WhyI() {
           Por que eu criei o Cruzado
         </h2>
         <div className="lp-why-text">
-          {WHY.map((p) => (
-            <p key={p.slice(0, 24)}>{p}</p>
-          ))}
-          <p className="lp-why-sign">
-            <Coin className="lp-why-coin" />
-            Vinicius Silva
-          </p>
+          <p>{WHY.opening}</p>
+          <ul className="lp-pains" aria-label="O que não batia">
+            {WHY.pains.map((pain, i) => {
+              const Icon = PAIN_ICONS[i]!;
+              return (
+                <li key={pain} className="lp-pain">
+                  <Icon size={20} aria-hidden />
+                  {pain}
+                </li>
+              );
+            })}
+          </ul>
+          <p>{WHY.closing}</p>
+          <div className="lp-sign">
+            <span className="lp-avatar" aria-hidden>
+              {AUTHOR.initials}
+            </span>
+            <div>
+              <p className="lp-sign-name">{AUTHOR.name}</p>
+              <p className="lp-sign-role">{AUTHOR.role}</p>
+            </div>
+            <p className="lp-sign-links">
+              <a className="lp-link" href={LINKEDIN_URL}>
+                LinkedIn
+              </a>
+              <a className="lp-link" href={GITHUB_PROFILE_URL}>
+                GitHub
+              </a>
+            </p>
+          </div>
         </div>
       </div>
     </section>
@@ -493,8 +522,7 @@ function Footer() {
         <p className="lp-body lp-small">Código aberto sob a licença Apache-2.0. O nome vem do Cruzado, a moeda brasileira de 1986.</p>
       </div>
       <nav aria-label="Rodapé">
-        <a href="/privacidade">Privacidade (rascunho)</a>
-        <a href="/termos">Termos (rascunho)</a>
+        {/* Privacy and terms are still drafts (/privacidade, /termos): not linked from here until they are final. */}
         <a href="/entrar">Entrar</a>
       </nav>
     </footer>

@@ -56,7 +56,7 @@ O nome vem do Cruzado, a moeda brasileira de 1986.
 - **O mesmo SQL em todo lugar.** PostgreSQL em produção e PGlite (PostgreSQL em WebAssembly) nos testes de integração, no modo local sem Docker e na demonstração pública, que monta o banco em memória a cada instância.
 - **Demonstração sem nenhuma credencial.** O deploy da demo recusa subir se encontrar variáveis de banco, IA ou bancos, e qualquer escrita é recusada no servidor.
 - **Landing page estática e animada.** A página inicial é gerada no build, sem banco nem sessão. As animações usam CSS scroll-driven animations e pequenas ilhas com Motion, só em `transform` e `opacity`, com versão sem movimento para quem prefere menos animação. O JavaScript próprio da página tem cerca de 23 KB comprimidos, e o Lighthouse no celular deu 100 em desempenho, acessibilidade, boas práticas e SEO.
-- **Testes:** cerca de 730 testes de unidade e integração (Vitest, com banco real em memória) e 150 de ponta a ponta (Playwright, no celular e no computador).
+- **Testes:** de unidade e integração (Vitest, com banco real em memória) e de ponta a ponta (Playwright, no celular e no computador).
 
 ## Stack
 
@@ -183,7 +183,7 @@ Apache-2.0. Veja [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) e [THIRD_PARTY_LICEN
 - **Card bills that match the bank:** billing cycles are calibrated from the bank's closed bills, and a reconciliation step explains each difference.
 - **Agents are data, not code:** validated rules, fixed schedules, idempotent runs, and a job queue inside PostgreSQL (`FOR UPDATE SKIP LOCKED`).
 - **Same SQL everywhere:** PostgreSQL in production, PGlite (Postgres in WebAssembly) for integration tests, local runs and the public demo.
-- **Tested:** about 730 unit and integration tests (Vitest, real in-memory database) and 150 end-to-end tests (Playwright, phone and desktop).
+- **Tested:** unit and integration tests (Vitest, real in-memory database) and end-to-end tests (Playwright, phone and desktop).
 - **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, Motion, PostgreSQL/Neon, Drizzle, Zod, Vercel, Model Context Protocol.
 - **Status:** working for a single owner. Per-user isolation for invited users is in progress.
 
