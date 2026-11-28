@@ -273,7 +273,9 @@ export default async function CheckStatementPage({ searchParams }: { searchParam
               <p>
                 {st.closingSource === "bank"
                   ? `Fechou ${closingText(st)}, data informada pelo banco.`
-                  : `${st.status === "open" ? "Fecha" : "Deve ter fechado"} ${closingText(st)}: previsão pelo vencimento e pelo intervalo entre fechamento e vencimento das faturas anteriores.`}
+                  : st.closingSource === "user"
+                    ? `${st.status === "open" ? "Fecha" : "Fechou"} ${closingText(st)}.`
+                    : `${st.status === "open" ? "Fecha" : "Deve ter fechado"} ${closingText(st)}: previsão pelo vencimento e pelo intervalo entre fechamento e vencimento das faturas anteriores.`}
               </p>
               <p>
                 Compras feitas no dia do fechamento entram na fatura {check.rule === "next" ? "seguinte" : "que fecha"}. {CONFIDENCE[check.ruleConfidence]}

@@ -43,8 +43,8 @@ export type Slot = {
   closing: string;
   /** Forecast only: the days the bill may close on. */
   closingRange: DateRange | null;
-  /** bank: from a bill the bank shared. forecast: open or later, predicted. fixed: the configured closing day. */
-  source: "bank" | "forecast" | "fixed";
+  /** bank: from a bill the bank shared. forecast: open or later, predicted. fixed: the configured closing day. user: the day the person typed, for a cycle the bank has not closed. */
+  source: "bank" | "forecast" | "fixed" | "user";
 };
 
 /** When no rule was learned yet, the most common practice, and the one seen on the cards studied. */
@@ -98,6 +98,16 @@ function forecastAnchors(card: CardInfo, last: Anchor, gap: GapStats): Anchor[] 
   let prev = last.closing;
   for (let k = 1; k <= MONTHS_AHEAD; k++) {
     const due = dayIn(addMonths(last.due, k), card.dueDay);
+    if (card.closingDaySource === "user") {
+      // The person typed the day: the closing is that day of the month before the due date (or of the same month when it comes first).
+      const month = card.dueDay > card.closingDay ? due : addMonths(`${due.slice(0, 7)}-01`, -1);
+      let closing = dayIn(month, card.closingDay);
+      // Never before the closing already known (a typed day that disagrees with the bank's last bill): the next month's.
+      if (closing <= prev) closing = dayIn(addMonths(`${prev.slice(0, 7)}-01`, 1), card.closingDay);
+      out.push({ closing, due, bill: null, range: null, source: "user" });
+      prev = closing;
+      continue;
+    }
     let closing = addDays(due, -gap.median);
     // Weekends and holidays move closings by a day or two: always a range, never one exact day.
     let range = { from: addDays(due, -(gap.max + 1)), to: addDays(due, -(gap.min - 1)) };

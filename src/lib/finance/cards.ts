@@ -59,7 +59,8 @@ export type CardStatement = {
 const dayMonth = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
 
 /** "em 29/10" for a known closing; "por volta de 19 a 21/11" for a forecast, never one made-up exact day. */
-export function closingText(s: Pick<CardStatement, "closing" | "closingRange">): string {
+export function closingText(s: Pick<CardStatement, "closing" | "closingRange"> & { closingSource?: CardStatement["closingSource"] }): string {
+  if (s.closingSource === "user") return `dia ${s.closing.slice(8, 10)} (informado por você)`;
   if (!s.closingRange) return `em ${dayMonth(s.closing)}`;
   const { from, to } = s.closingRange;
   return `por volta de ${from.slice(5, 7) === to.slice(5, 7) ? from.slice(8, 10) : dayMonth(from)} a ${dayMonth(to)}`;

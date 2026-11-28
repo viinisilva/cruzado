@@ -429,13 +429,15 @@ async function closingDayOf(tx: Tx, accountId: string, account: PluggyAccount, d
     .where(and(eq(s.cardBills.accountId, accountId), isNotNull(s.cardBills.closingDate)))
     .orderBy(sql`${s.cardBills.dueDate} DESC`)
     .limit(1);
-  const [current] = await tx.select({ day: s.creditCards.closingDay, source: s.creditCards.closingDaySource }).from(s.creditCards).where(eq(s.creditCards.accountId, accountId));
+  const [current] = await tx.select({ day: s.creditCards.closingDay, source: s.creditCards.closingDaySource, dueDay: s.creditCards.dueDay }).from(s.creditCards).where(eq(s.creditCards.accountId, accountId));
+  // What the person typed is theirs: the bank's dates stay on its own bills (card_bills), never over these.
+  if (current?.source === "user") return { closingDay: current.day, closingDaySource: "user" as const, dueDay: current.dueDay };
   const due = dueDay ?? dayOf(latest?.dueDate);
   const fromBill = dayOf(latest?.closingDate);
   if (fromBill) return { closingDay: fromBill, closingDaySource: "bank" as const, dueDay: due };
   const fromAccount = dayOf(account.creditData?.balanceCloseDate);
   if (fromAccount) return { closingDay: fromAccount, closingDaySource: "bank" as const, dueDay: due };
-  if (current?.source === "user" || current?.source === "bank") return { closingDay: current.day, closingDaySource: current.source, dueDay: due };
+  if (current?.source === "bank") return { closingDay: current.day, closingDaySource: "bank" as const, dueDay: due };
   return { closingDay: closingDayFor(due ?? 10), closingDaySource: "estimated" as const, dueDay: due };
 }
 
