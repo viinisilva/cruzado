@@ -28,6 +28,8 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 export const EXCLUDED = [
   "tests/corpus/",
   ".claude/",
+  // CI of the private repository only (tests that use the owner's real bills are not in the public copy).
+  ".github/",
   ".data/",
   ".private/",
   "docs/redesign/",

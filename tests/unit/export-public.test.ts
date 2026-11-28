@@ -35,7 +35,7 @@ describe("scanText", () => {
 });
 
 describe("isExcluded", () => {
-  it.each(["tests/corpus/banks/x/y.json", "docs/HANDOFF.md", "docs/DIAGNOSTICO_2026-11-17.md", "docs/redesign/v3/a.png", ".claude/launch.json", "tests/unit/classify.test.ts", "skills-lock.json", "docs/SECURITY_REVIEW.md", "docs/USO_COMPARTILHADO.md", "docs/BANCOS_2026-11.md", "tests/unit/reconciliation-report-elo.test.ts"])("leaves out %s", (f) => expect(isExcluded(f)).toBe(true));
+  it.each(["tests/corpus/banks/x/y.json", "docs/HANDOFF.md", "docs/DIAGNOSTICO_2026-11-17.md", "docs/redesign/v3/a.png", ".claude/launch.json", "tests/unit/classify.test.ts", "skills-lock.json", "docs/SECURITY_REVIEW.md", "docs/USO_COMPARTILHADO.md", "docs/BANCOS_2026-11.md", "tests/unit/reconciliation-report-elo.test.ts", ".github/workflows/testes.yml"])("leaves out %s", (f) => expect(isExcluded(f)).toBe(true));
   it.each(["src/app/page.tsx", "docs/ARCHITECTURE.md", "tests/unit/finance.test.ts", ".env.example"])("keeps %s", (f) => expect(isExcluded(f)).toBe(false));
 });
 

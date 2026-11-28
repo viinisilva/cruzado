@@ -1,7 +1,7 @@
 // Reconciliation through real syncs (docs/AUTOCONCILIACAO.md): old bills only get proposals (the dry run), a bill closed
 // after the first run is fixed alone when the answer is unique and has evidence, and every change can be undone.
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as s from "@/db/schema";
 import { createUser } from "@/lib/auth/users";
 import { applyAllProposals, applyChange, changeOrigin, reconciliationHealth, revertChange } from "@/lib/card-reconciliation";
@@ -101,13 +101,20 @@ describe("reconciliation of closed bills", () => {
     expect((await slugOf("AJUSTE PAGAMENTO")).slug).toBe("pagamento-fatura");
   });
 
+  // The health page reads "today" (and picks each bill's latest event by created_at, which the database stamps from the clock).
+  // Only Date is faked, never the timers the database needs; it moves between the two syncs so their events do not tie.
+  afterEach(() => vi.useRealTimers());
+
   it("the health page counts outcomes per bank, without amounts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-17T15:00:00Z"));
     await connectItem(db, client, userId, ITEM, new Date("2026-11-17T15:00:00Z"));
     const health = await reconciliationHealth(db, userId);
     // October matched; November (closed before the first run) only got a proposal.
     expect(health).toEqual([{ institution: "Banco Teste", bills: 2, matched: 1, fixed: 0, waiting: 1, open: 0, kinds: { "to-refund": 1 } }]);
     await applyAllProposals(db, userId);
     const [conn] = await db.select().from(s.financialConnections).where(eq(s.financialConnections.userId, userId));
+    vi.setSystemTime(new Date("2026-11-18T15:00:00Z"));
     await syncConnection(db, client, conn!, new Date("2026-11-18T15:00:00Z"));
     expect((await reconciliationHealth(db, userId))[0]).toMatchObject({ matched: 1, fixed: 1, waiting: 0 });
     const events = await db.select().from(s.reconciliationEvents);
