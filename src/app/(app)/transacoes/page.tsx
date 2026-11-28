@@ -149,6 +149,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           </div>
         </dl>
         <p className="mt-2.5 text-meta text-muted">{plural(result.total, "transação", "transações")}. Sem transferências e pagamentos de fatura. Não é o saldo da conta. Período: {periodLabel}.</p>
+        {result.cancelledCount ? <p className="mt-1 text-meta text-muted">{result.cancelledCount === 1 ? "1 cancelada não entra nos totais." : `${result.cancelledCount.toLocaleString("pt-BR")} canceladas não entram nos totais.`}</p> : null}
       </section>
       <div className="flex flex-col gap-4">
         <div className="min-w-0">
@@ -298,7 +299,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
                             <Link href={detailHref(t.id)} className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-3 transition-colors hover:bg-surface-2 sm:px-5 lg:grid-cols-[minmax(0,1fr)_10rem_10rem_8.5rem]">
                               <p className="min-w-0 break-words text-[0.9375rem] font-medium leading-snug">
                                 {t.description}
-                                {t.bankStatus === "pending" ? <span className="ml-2 inline-block align-middle"><Badge>Aguardando o banco</Badge></span> : null}
+                                {t.bankStatus === "pending" ? <span className="ml-2 inline-block align-middle"><Badge>{t.cancelledByYou ? "Cancelada por você" : "Aguardando o banco"}</Badge></span> : null}
                               </p>
                               <span className={cx("row-span-2 text-right text-[0.9375rem] font-semibold tabular-nums lg:order-last lg:row-span-1")}>
                                 <Sensitive shownClassName={t.amountCents > 0 ? "text-positive" : undefined}>{t.amountCents > 0 ? `+${formatBRL(t.amountCents)}` : formatBRL(t.amountCents)}</Sensitive>

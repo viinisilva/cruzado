@@ -75,7 +75,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .limit(1),
   ]);
   // Future card installments only count in their card bill; the rest of this page waits for their date.
-  const txs = withFuture.filter((t) => !isFutureEntry(t, today));
+  // Cancelled by you: out of every figure and out of the recent list (all sums skip them as well).
+  const txs = withFuture.filter((t) => !isFutureEntry(t, today) && !t.cancelledByYou);
   const firstName = user.name.split(" ")[0];
 
   if (!accounts.length) {

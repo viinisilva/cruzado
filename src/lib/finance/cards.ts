@@ -5,7 +5,7 @@
 import { addDays, addMonths, diffDays, startOfMonth, type DateRange } from "../dates";
 import { sumCents } from "../money";
 import { applyFilters, creditCardSummary, installmentPurchases, isTransfer, type AccountBalance, type BankBill, type CardInfo, type FinCategory, type FinTx } from "./core";
-import { PENDING_CANCEL_PREFIX } from "./refunded-plans";
+import { cancelledKeys, isCancelledByYou } from "./refunded-plans";
 import { slotIndexAt, timeline, usesBankDates, type Slot } from "./cycles";
 
 /** Bank-linked card whose bills were never asked for: the first sync is still learning it. */
@@ -155,10 +155,10 @@ export function projectInstallments(card: CardInfo, txs: FinTx[], today: string)
  * Derived on every read from `card.dismissedProjections`; nothing stored changes.
  */
 function withoutCancelledPlans(card: CardInfo, txs: FinTx[]): FinTx[] {
-  const keys = new Set((card.dismissedProjections ?? []).filter((k) => k.startsWith(PENDING_CANCEL_PREFIX)).map((k) => k.slice(PENDING_CANCEL_PREFIX.length)));
+  const keys = cancelledKeys(card.dismissedProjections);
   if (!keys.size) return txs;
-  // Only rows the bank still lists as pending: if one is confirmed later, it is a real charge and counts again.
-  const gone = new Set(txs.filter((t) => keys.has(t.id) && t.bankStatus === "pending").map((t) => t.id));
+  // The shared rule (isCancelledByYou): only rows the bank still lists as pending.
+  const gone = new Set(txs.filter((t) => isCancelledByYou(t, keys)).map((t) => t.id));
   if (!gone.size) return txs;
   const mine = txs.filter((t) => t.accountId === card.accountId);
   const ordinary = new Set(installmentPurchases(mine).filter((rows) => rows.some((t) => gone.has(t.id))).flat().filter((t) => !gone.has(t.id)).map((t) => t.id));

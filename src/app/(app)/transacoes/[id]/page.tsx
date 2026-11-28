@@ -6,7 +6,8 @@ import { ArrowLeft } from "lucide-react";
 import { getDb } from "@/db/client";
 import * as s from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
-import { loadAccounts, loadCategories } from "@/lib/data/repo";
+import { loadAccounts, loadCategories, loadDismissedKeys } from "@/lib/data/repo";
+import { cancelledKeys, isCancelledByYou } from "@/lib/finance/refunded-plans";
 import { formatDateBR } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { PAYMENT_LABEL, originLabel } from "@/lib/finance/labels";
@@ -25,7 +26,8 @@ export default async function TransactionPage({ params, searchParams }: { params
   const db = await getDb();
   const [tx] = await db.select().from(s.transactions).where(and(eq(s.transactions.id, id), eq(s.transactions.userId, user.id)));
   if (!tx) notFound();
-  const [accounts, categories] = await Promise.all([loadAccounts(db, user.id), loadCategories(db, user.id)]);
+  const [accounts, categories, dismissed] = await Promise.all([loadAccounts(db, user.id), loadCategories(db, user.id), loadDismissedKeys(db, user.id)]);
+  const cancelled = isCancelledByYou(tx, cancelledKeys(dismissed));
   // Card entries: the bill the bank tied this entry to, if any. Shown so a gap can be traced without reading the database.
   const isCard = accounts.find((a) => a.id === tx.accountId)?.type === "credit_card";
   const [bankBill] = isCard && tx.billRef ? await db.select({ dueDate: s.cardBills.dueDate }).from(s.cardBills).where(and(eq(s.cardBills.accountId, tx.accountId), eq(s.cardBills.billRef, tx.billRef))) : [];
@@ -71,7 +73,7 @@ export default async function TransactionPage({ params, searchParams }: { params
             {tx.bankStatus === "pending" ? (
               <>
                 <dt className="text-muted">Situação</dt>
-                <dd>Aguardando o banco</dd>
+                <dd>{cancelled ? "Cancelada por você" : "Aguardando o banco"}</dd>
               </>
             ) : null}
             {isCard && tx.source === "open_finance" ? (

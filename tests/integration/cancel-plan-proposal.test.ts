@@ -78,7 +78,16 @@ describe("cancel-plan proposal", () => {
     const before = await stored();
     const [one] = await proposals();
     expect(await applyChange(db, userId, one!.id)).toBe(true);
-    expect(await stored()).toEqual(before);
+    // Nothing stored changed; the only difference is the mark derived on read.
+    const withoutMark = (list: Awaited<ReturnType<typeof stored>>) => list.map(({ cancelledByYou: _mark, ...rest }) => rest);
+    expect(withoutMark(await stored())).toEqual(withoutMark(before));
+    const after = await stored();
+    const marked = after.filter((t) => t.cancelledByYou).map((t) => t.id).sort();
+    expect(marked).toEqual(after.filter((t) => t.description === "LOJA ONLINE" && t.bankStatus === "pending").map((t) => t.id).sort());
+    expect(marked).toHaveLength(3);
+    expect(after.filter((t) => (t.bankStatus !== "pending" || t.amountCents > 0) && t.cancelledByYou)).toEqual([]);
+    expect(after.filter((t) => t.description === "LOJA ONLINE" && t.bankStatus !== "pending")).toHaveLength(1);
+    expect(after.find((t) => t.description === "Estorno de compra")?.cancelledByYou).toBeUndefined();
     const [card] = await loadCards(db, userId);
     expect(card!.dismissedProjections).toHaveLength(3);
     const view = cardView(card!, await stored(), TODAY);

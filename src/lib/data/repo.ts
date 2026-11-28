@@ -4,6 +4,7 @@ import type { DB } from "@/db/connection";
 import * as s from "@/db/schema";
 import { todayInSaoPaulo, type DateRange } from "../dates";
 import type { CardInfo, FinAccount, FinCategory, FinTx } from "../finance/core";
+import { cancelledKeys, markCancelled } from "../finance/refunded-plans";
 import { parseInstallment, stripAccents } from "../text";
 import { PAGE_SIZE, UNCATEGORIZED_FILTER, type TxOrigin, type TxQuery } from "../tx-query";
 
@@ -54,6 +55,13 @@ export async function loadCards(db: DB, userId: string): Promise<CardInfo[]> {
   }));
 }
 
+/** Every key stored in the user's cards' `dismissedProjections`: what `cancelledKeys` reads to apply the cancelled-by-you rule. */
+export async function loadDismissedKeys(db: DB, userId: string): Promise<string[]> {
+  const rows = await db.select({ keys: s.creditCards.dismissedProjections }).from(s.creditCards).where(eq(s.creditCards.userId, userId));
+  return rows.flatMap((r) => (Array.isArray(r.keys) ? r.keys : []));
+}
+
+/** Rows come back marked `cancelledByYou` when the person cancelled them (refunded-plans.ts); every sum then leaves them out. */
 export async function loadTransactions(
   db: DB,
   userId: string,
@@ -73,7 +81,7 @@ export async function loadTransactions(
     .from(s.transactions)
     .where(and(...conds))
     .orderBy(desc(s.transactions.date), asc(s.transactions.id));
-  return rows.map(toFinTx);
+  return markCancelled(rows.map(toFinTx), await loadDismissedKeys(db, userId));
 }
 
 /**
@@ -122,20 +130,25 @@ export async function searchTransactions(db: DB, userId: string, q: TxQuery, cat
   const page = q.pagina ?? 1;
   const notTransfer = transfers.length ? sql`(${t.categoryId} IS NULL OR ${notInArray(t.categoryId, transfers)})` : sql`true`;
   const isIncome = sql`(${t.amountCents} > 0 AND (${t.categoryId} IS NULL OR ${expenses.length ? notInArray(t.categoryId, expenses) : sql`true`}))`;
+  // Same rule as the rest (isCancelledByYou): rows the person cancelled stay listed but are out of every total.
+  const dismissed = await loadDismissedKeys(db, userId);
+  const cancelledIds = [...cancelledKeys(dismissed)];
+  const isCancelled = cancelledIds.length ? sql`(${t.bankStatus} IS NOT DISTINCT FROM 'pending' AND ${inArray(t.id, cancelledIds)})` : sql`false`;
   const [rows, [totals]] = await Promise.all([
     db.select().from(t).where(where).orderBy(q.ordem === "antigas" ? asc(t.date) : desc(t.date), asc(t.id)).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE),
     db
       .select({
         count: sql<string>`count(*)`,
-        sum: sql<string>`coalesce(sum(${t.amountCents}), 0)`,
+        cancelled: sql<string>`count(*) filter (where ${isCancelled})`,
+        sum: sql<string>`coalesce(sum(${t.amountCents}) filter (where not ${isCancelled}), 0)`,
         // Same rules as cashFlow(): transfers are out, and money back in an expense category reduces spending.
-        income: sql<string>`coalesce(sum(${t.amountCents}) filter (where ${notTransfer} and ${isIncome}), 0)`,
-        expense: sql<string>`coalesce(-sum(${t.amountCents}) filter (where ${notTransfer} and not ${isIncome}), 0)`,
+        income: sql<string>`coalesce(sum(${t.amountCents}) filter (where not ${isCancelled} and ${notTransfer} and ${isIncome}), 0)`,
+        expense: sql<string>`coalesce(-sum(${t.amountCents}) filter (where not ${isCancelled} and ${notTransfer} and not ${isIncome}), 0)`,
       })
       .from(t)
       .where(where),
   ]);
-  return { rows: rows.map(toFinTx), total: Number(totals!.count), sumCents: Number(totals!.sum), incomeCents: Number(totals!.income), expenseCents: Number(totals!.expense), page };
+  return { rows: markCancelled(rows.map(toFinTx), dismissed), total: Number(totals!.count), cancelledCount: Number(totals!.cancelled), sumCents: Number(totals!.sum), incomeCents: Number(totals!.income), expenseCents: Number(totals!.expense), page };
 }
 
 export function toFinTx(r: typeof s.transactions.$inferSelect): FinTx {

@@ -28,6 +28,11 @@ export type FinTx = {
   projected?: true;
   /** Stable key of a prevista, what the person's "Excluir" stores (credit_cards.dismissed_projections). */
   projectionKey?: string;
+  /**
+   * Set once, when rows are loaded (markCancelled, refunded-plans.ts): a pending installment the person cancelled. The row
+   * stays stored and listed, but no sum counts it (applyFilters, accountBalances, detectRecurring, the list's totals).
+   */
+  cancelledByYou?: true;
 };
 
 export type FinCategory = { id: string; name: string; slug: string; kind: "expense" | "income" | "transfer" };
@@ -53,11 +58,13 @@ export function isTransfer(tx: FinTx, cats: Map<string, FinCategory>): boolean {
   return tx.categoryId ? cats.get(tx.categoryId)?.kind === "transfer" : false;
 }
 
+/** Every sum goes through here (or checks `cancelledByYou` itself): a cancelled installment is not spending. */
 export function applyFilters(txs: FinTx[], range: DateRange | null, filters: TxFilters = {}): FinTx[] {
   const acc = filters.accountIds?.length ? new Set(filters.accountIds) : null;
   const cat = filters.categoryIds?.length ? new Set(filters.categoryIds) : null;
   return txs.filter(
     (t) =>
+      !t.cancelledByYou &&
       (!range || inRange(t.date, range)) &&
       (!acc || acc.has(t.accountId)) &&
       (!cat || (t.categoryId !== null && cat.has(t.categoryId))),
@@ -334,7 +341,8 @@ function joinSpellings(purchases: FinTx[][]): FinTx[][] {
  * Recurring charges: same merchant in at least 2 distinct consecutive months with amounts within 10%
  * and day-of-month within ±5 days. Installments: latest entry of each purchase whose number < total.
  */
-export function detectRecurring(txs: FinTx[], categories: FinCategory[], today: string): RecurringItem[] {
+export function detectRecurring(all: FinTx[], categories: FinCategory[], today: string): RecurringItem[] {
+  const txs = all.filter((t) => !t.cancelledByYou);
   const cats = categoryMap(categories);
   const out: RecurringItem[] = [];
 
@@ -412,7 +420,7 @@ export type AccountBalance = FinAccount & { balanceCents: number };
 export function accountBalances(accounts: FinAccount[], txs: FinTx[], asOf?: string): AccountBalance[] {
   return accounts.map((a) => ({
     ...a,
-    balanceCents: a.openingBalanceCents + sumCents(txs.filter((t) => t.accountId === a.id && (!asOf || t.date <= asOf)).map((t) => t.amountCents)),
+    balanceCents: a.openingBalanceCents + sumCents(txs.filter((t) => t.accountId === a.id && !t.cancelledByYou && (!asOf || t.date <= asOf)).map((t) => t.amountCents)),
   }));
 }
 
