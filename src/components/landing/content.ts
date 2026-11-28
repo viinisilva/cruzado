@@ -26,10 +26,13 @@ export const BILL: BillRow[] = [
   { id: "sofa", merchant: "Loja Lar e Cia, sofá 7/10", date: "05/10", cents: 24_991 },
   { id: "posto", merchant: "Posto Estrela Combustível", date: "11/10", cents: 21_230 },
   { id: "musica", merchant: "Música Já, assinatura", date: "12/10", cents: 2_193 },
-  { id: "curso", merchant: "Curso Online Aprender Mais", date: "18/10", cents: 14_907 },
+  // Sorted by date. No prefix of the rows may add up to the bank's total before the last row enters (a unit test checks it).
   { id: "casa", merchant: "Loja Casa Bonita", date: "16/10", cents: 12_989 },
+  { id: "curso", merchant: "Curso Online Aprender Mais", date: "18/10", cents: 14_907 },
+  // The pending entry comes before the refund on purpose: with the refund last, no step before the last row can add up
+  // to the bank's total (the bill would otherwise show "R$ 735,86" one row too early).
+  { id: "rota", merchant: "App Mobilidade Rota", date: "26/10", cents: 2_760, kind: "phantom", note: "Pendente" },
   { id: "estorno", merchant: "Estorno Loja Casa Bonita", date: "27/10", cents: -12_989, kind: "refund", undoes: "casa", note: "Abate a compra de 16/10" },
-  { id: "rota", merchant: "App Mobilidade Rota", date: "30/10", cents: 2_760, kind: "phantom", note: "Pendente" },
 ];
 
 /** What the bank says the bill is. The rows above add up to it once the phantom entry leaves the sum. */
@@ -44,20 +47,22 @@ export const STEP_MATCHED = BILL.length + 2;
 
 export const PHASES = [
   { from: 1, title: "As compras entram na fatura", text: "Cada lançamento cai na fatura certa, pela data e pelo ciclo do cartão." },
-  { from: 8, title: "Um estorno abate a compra", text: "O crédito é estorno porque existe a compra que ele desfaz, não porque o texto diz." },
-  { from: 9, title: "Um pendente que o banco não cobrou", text: "Quando a fatura fecha sem ele, sai da soma e fica guardado para conferência." },
+  { from: 9, title: "Um estorno abate a compra", text: "O crédito é estorno porque existe a compra que ele desfaz, não porque o texto diz." },
+  { from: STEP_CLOSED, title: "Um pendente que o banco não cobrou", text: "Quando a fatura fecha sem ele, sai da soma e fica guardado para conferência." },
   { from: STEP_MATCHED, title: "Bate com o banco", text: "A soma dos lançamentos é igual ao total que o banco informou." },
 ] as const;
 
-/** Sum shown at a given step: rows that entered, without the phantom once the bill closed. */
+/** What a row looks like at a step: still a skeleton, in the bill, or left out of the sum (the phantom, once closed). */
+export type RowStatus = "hidden" | "in" | "left";
+
+export function rowStatus(step: number, index: number): RowStatus {
+  if (step < index + 1) return "hidden";
+  return BILL[index]?.kind === "phantom" && step >= STEP_CLOSED ? "left" : "in";
+}
+
+/** Sum shown at a given step: exactly the rows that are in the bill, so the total never gets ahead of its proof. */
 export function billSum(step: number): number {
-  let sum = 0;
-  BILL.forEach((row, i) => {
-    if (i + 1 > step) return;
-    if (row.kind === "phantom" && step >= STEP_CLOSED) return;
-    sum += row.cents;
-  });
-  return sum;
+  return BILL.reduce((sum, row, i) => (rowStatus(step, i) === "in" ? sum + row.cents : sum), 0);
 }
 
 export const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -85,7 +90,9 @@ export const SOLVED = [
   { title: "Open Finance só leitura", text: "O webhook só aceita eventos com origem comprovada, e os dados da conexão ficam cifrados." },
   // The CI lives only in the private repository (.github/ stays out of the public copy), so the text says where it is.
   // The weekly run is scheduled; its first run was started by hand on 28/11/2026 and passed (docs/HANDOFF.md).
-  { title: "Testes que vigiam o tempo", text: "No repositório privado, o CI roda lint, tipos e testes a cada push, e há uma rodada semanal agendada com o relógio 400 dias à frente." },
+  // 18 words, same facts as the workflow: on every push, and once a week again with the clock set ahead (libfaketime
+  // +400d). Only the weekly run uses the shifted clock, so the sentence says "de novo" and does not tie it to the push.
+  { title: "Testes que vigiam o tempo", text: "No repositório privado, o CI roda a cada push e, toda semana, de novo com o relógio adiantado." },
 ];
 
 /** The stack, grouped. No counts: nothing here is a number typed by hand. */
@@ -93,7 +100,8 @@ export const TECH = [
   { label: "Interface", items: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS 4", "Motion"] },
   { label: "Dados", items: ["PostgreSQL", "PGlite", "Drizzle ORM", "Zod"] },
   { label: "Qualidade", items: ["Vitest", "Playwright", "GitHub Actions"] },
-  { label: "Integrações", items: ["Open Finance (Pluggy)", "Model Context Protocol", "Vercel"] },
+  { label: "Integrações", items: ["Open Finance (Pluggy)", "Model Context Protocol"] },
+  { label: "Infra", items: ["Vercel"] },
 ];
 
 /** Short answers in plain language. They must stay true to what the app does (docs/SECURITY.md, docs/OPEN_FINANCE.md). */

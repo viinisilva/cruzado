@@ -6,7 +6,7 @@
 // already there. Rows never leave the layout: they only fade and move (opacity, transform), so nothing shifts.
 import { useEffect, useRef, useState } from "react";
 import { useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
-import { BANK_TOTAL_CENTS, BILL, PHASES, STEP_CLOSED, STEP_MATCHED, billSum, brl } from "./content";
+import { BANK_TOTAL_CENTS, BILL, PHASES, STEP_CLOSED, STEP_MATCHED, billSum, brl, rowStatus } from "./content";
 
 /**
  * Which step of the story a scroll progress (0 to 1) shows. The last steps get a little more room. It starts at 1, so
@@ -16,7 +16,6 @@ const stepAt = (p: number) => Math.max(1, Math.min(STEP_MATCHED, Math.floor(p * 
 
 export function BillStory() {
   const track = useRef<HTMLDivElement>(null);
-  const totalRef = useRef<HTMLSpanElement>(null);
   const reduce = useReducedMotion();
   const [step, setStep] = useState(STEP_MATCHED);
   const [scrolly, setScrolly] = useState(false);
@@ -33,31 +32,9 @@ export function BillStory() {
     if (scrolly) setStep(stepAt(p));
   });
 
-  // The running total counts to its new value instead of jumping.
+  // The total is the sum of the rows that are in the bill at this step, rendered in the same pass as the rows: it never
+  // counts up on its own, so it can never be ahead of (or behind) the lines that prove it.
   const sum = billSum(step);
-  const shown = useRef(sum);
-  useEffect(() => {
-    const el = totalRef.current;
-    if (!el) return;
-    if (!scrolly) {
-      el.textContent = brl(sum);
-      shown.current = sum;
-      return;
-    }
-    // A short ease-out count from the shown value to the new sum.
-    const from = shown.current;
-    const start = performance.now();
-    let frame = 0;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 450);
-      const v = from + (sum - from) * (1 - (1 - t) ** 3);
-      shown.current = v;
-      el.textContent = brl(Math.round(v));
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [sum, scrolly]);
 
   const closed = step >= STEP_CLOSED;
   const matched = step >= STEP_MATCHED;
@@ -86,15 +63,14 @@ export function BillStory() {
 
           <ul className="lp-rows">
             {BILL.map((row, i) => {
-              const entered = step >= i + 1;
-              const left = row.kind === "phantom" && closed;
+              const status = rowStatus(step, i);
               const undone = BILL.some((r) => r.undoes === row.id && step >= BILL.indexOf(r) + 1);
               const tag = row.kind === "phantom" ? (closed ? "Não cobrado pelo banco: fora da soma" : row.note) : row.note;
               return (
                 <li
                   key={row.id}
                   className="lp-row"
-                  data-state={!entered ? "hidden" : left ? "left" : "in"}
+                  data-state={status}
                   data-kind={row.kind}
                   data-undone={undone}
                   style={{ "--lp-skel-w": `${34 + ((i * 7) % 22)}%` } as React.CSSProperties}
@@ -111,7 +87,7 @@ export function BillStory() {
           <div className="lp-bill-foot">
             <p className="lp-bill-line lp-bill-total">
               <span>Soma dos lançamentos</span>
-              <span ref={totalRef} aria-hidden>
+              <span data-testid="bill-sum" aria-hidden>
                 {brl(sum)}
               </span>
               <span className="sr-only">{brl(BANK_TOTAL_CENTS)}</span>

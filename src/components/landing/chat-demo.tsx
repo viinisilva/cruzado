@@ -8,9 +8,10 @@ import { CalendarDays, ListChecks, Tags, Wallet } from "lucide-react";
 
 const QUESTION = "Quanto gastei com mercado este mês?";
 const ANSWER =
-  "Você gastou R$ 1.172,35 com Mercado de 1 a 22 de novembro, em 14 compras. A maior parte foi no Supermercado Bom Preço: R$ 846,10.";
+  "Você gastou R$ 1.172,35 com Mercado este mês, em 14 compras. A maior parte foi no Supermercado Bom Preço: R$ 846,10.";
+// No fixed dates: the phone in the hero shows the demonstration's own month, and two different periods would contradict it.
 const CHIPS = [
-  { icon: CalendarDays, text: "Período: 1 a 22 de novembro" },
+  { icon: CalendarDays, text: "Período: este mês" },
   { icon: Tags, text: "Categoria: Mercado" },
   { icon: Wallet, text: "Contas: todas" },
   { icon: ListChecks, text: "14 transações" },

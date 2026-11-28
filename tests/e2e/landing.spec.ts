@@ -60,7 +60,13 @@ test("loads the landing page with its own title, headline and links", async ({ p
   // For recruiters: problems solved, the stack in labelled groups, and one main way to the code.
   const devs = page.getByRole("region", { name: "Para recrutadores e devs" });
   await expect(devs.getByRole("heading", { level: 3 })).toHaveText(["Conciliação de fatura", "IA que não calcula", "Open Finance só leitura", "Testes que vigiam o tempo"]);
-  await expect(devs.locator("dt")).toHaveText(["Interface", "Dados", "Qualidade", "Integrações"]);
+  await expect(devs.locator("dt")).toHaveText(["Interface", "Dados", "Qualidade", "Integrações", "Infra"]);
+  await expect(devs.locator("dt", { hasText: "Infra" }).locator("xpath=following-sibling::dd")).toContainText("Vercel");
+  await expect(devs.locator("dt", { hasText: "Integrações" }).locator("xpath=following-sibling::dd")).not.toContainText("Vercel");
+  // Card 4 says what the workflow does, in at most 20 words.
+  const ci = devs.locator("li", { has: page.getByRole("heading", { name: "Testes que vigiam o tempo" }) });
+  await expect(ci).toContainText("CI roda a cada push e, toda semana, de novo com o relógio adiantado");
+  expect(((await ci.locator("p").innerText()).trim().split(/\s+/)).length).toBeLessThanOrEqual(20);
   await expect(devs.getByRole("link", { name: "Ver o código no GitHub" })).toHaveAttribute("href", "https://github.com/viinisilva/cruzado");
   // Invitation only for now: a plain link to a conversation, no form.
   await expect(page.getByRole("link", { name: "Quero usar" })).toHaveAttribute("href", "#convite");
@@ -151,6 +157,60 @@ test("the bill story ends matching the bank, and the chat shows its evidence", a
   await chat.scrollIntoViewIfNeeded();
   await expect(chat.getByText(/Você gastou R\$ 1\.172,35 com Mercado/)).toBeVisible();
   await expect(chat.getByText("14 transações")).toBeVisible({ timeout: 8000 });
+});
+
+test("the bill's sum always equals its visible rows, and a row never overlaps its skeleton", async ({ page }) => {
+  await open(page);
+  const bill = page.getByRole("figure", { name: /Exemplo de fatura conferida/ });
+  await bill.scrollIntoViewIfNeeded();
+  // From the first frame on, every animation frame is checked in the page itself: (a) the shown sum is the sum of the
+  // rows that are in the bill; (b) the bank's total and "Bate com o banco" are only on once no row is a skeleton; (c) a
+  // row's text and its skeleton are never both visible.
+  await page.evaluate(() => {
+    const w = window as unknown as { __bill: { frames: number; problems: string[]; seen: Set<string> } };
+    w.__bill = { frames: 0, problems: [], seen: new Set() };
+    const cents = (t: string) => {
+      const n = Number(t.replace(/[^\d,]/g, "").replace(",", "."));
+      return Math.round(n * 100) * (/[−-]/.test(t) ? -1 : 1);
+    };
+    const check = () => {
+      const rows = [...document.querySelectorAll<HTMLElement>(".lp-row")];
+      const shown = cents(document.querySelector('[data-testid="bill-sum"]')!.textContent ?? "");
+      const inBill = rows.filter((r) => r.dataset.state === "in").reduce((s, r) => s + cents(r.querySelector(".lp-row-value")!.textContent ?? ""), 0);
+      const hidden = rows.filter((r) => r.dataset.state === "hidden").length;
+      const bank = document.querySelector<HTMLElement>(".lp-bank-line")!.dataset.shown === "true";
+      const match = document.querySelector<HTMLElement>(".lp-match")!.dataset.shown === "true";
+      w.__bill.seen.add(`${rows.length - hidden}:${bank}`);
+      if (shown !== inBill) w.__bill.problems.push(`soma ${shown} ≠ linhas ${inBill} (${hidden} esqueletos)`);
+      if ((bank || match) && hidden > 0) w.__bill.problems.push(`total do banco com ${hidden} esqueletos`);
+      for (const r of rows) {
+        const skeleton = Number(getComputedStyle(r, "::before").opacity);
+        const text = Math.max(...[...r.children].map((c) => Number(getComputedStyle(c).opacity)));
+        if (skeleton > 0.02 && text > 0.02) w.__bill.problems.push(`${r.querySelector(".lp-row-name")?.textContent}: esqueleto ${skeleton.toFixed(2)} e texto ${text.toFixed(2)} juntos`);
+      }
+      w.__bill.frames++;
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
+  // Forward, fast (several steps at once), and back.
+  const track = () => page.evaluate(() => { const r = document.querySelector(".lp-story-track")!.getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; });
+  const { top, height } = await track();
+  const positions = Array.from({ length: 41 }, (_, i) => top + (height * i) / 40);
+  for (const y of [...positions, ...positions.slice(0, -1).reverse(), top + height * 0.05, top + height * 0.95]) {
+    await page.evaluate((to) => window.scrollTo(0, to), y);
+    await page.waitForTimeout(110);
+  }
+  await page.waitForTimeout(700);
+  const result = await page.evaluate(() => {
+    const b = (window as unknown as { __bill: { frames: number; problems: string[]; seen: Set<string> } }).__bill;
+    return { frames: b.frames, problems: [...new Set(b.problems)].slice(0, 8), seen: [...b.seen] };
+  });
+  expect(result.frames).toBeGreaterThan(100);
+  expect(result.problems).toEqual([]);
+  // The story really did run through the states: some rows still skeletons, and all of them in with the bank's total.
+  expect(result.seen.some((s) => s.startsWith("9:true"))).toBe(true);
+  expect(result.seen.some((s) => /^[1-8]:false$/.test(s))).toBe(true);
 });
 
 test.describe("with reduced motion", () => {

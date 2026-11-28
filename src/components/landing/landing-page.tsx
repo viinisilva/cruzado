@@ -372,6 +372,20 @@ function ForDevs() {
             </h2>
             <p className="lp-body">O que dá trabalho num app de finanças, e como o Cruzado resolve.</p>
           </div>
+          {/* Right after the heading: on a phone the way to the code comes before the problems and the stack. */}
+          <div className="lp-dev-actions">
+            <a className="lp-btn lp-btn-solid" href={REPO_URL}>
+              Ver o código no GitHub
+            </a>
+            <div className="lp-links">
+              <a className="lp-link" href={README_URL}>
+                Ler o README
+              </a>
+              <a className="lp-link" href={ARCHITECTURE_URL}>
+                Arquitetura
+              </a>
+            </div>
+          </div>
           <ul className="lp-solved">
             {SOLVED.map((item) => (
               <li key={item.title} className="lp-solved-item">
@@ -397,19 +411,6 @@ function ForDevs() {
               </div>
             ))}
           </dl>
-          <div className="lp-dev-actions">
-            <a className="lp-btn lp-btn-solid" href={REPO_URL}>
-              Ver o código no GitHub
-            </a>
-            <div className="lp-links">
-              <a className="lp-link" href={README_URL}>
-                Ler o README
-              </a>
-              <a className="lp-link" href={ARCHITECTURE_URL}>
-                Arquitetura
-              </a>
-            </div>
-          </div>
         </div>
       </div>
     </section>
