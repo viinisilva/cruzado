@@ -5,6 +5,10 @@
 //   npx tsx scripts/export-public.ts --update <clone> [mensagem]
 //                                                       scans, then replaces the files of a clean clone of the public
 //                                                       repository and commits on top of its history (never pushes)
+//   npx tsx scripts/export-public.ts --update-history <clone> [--since <sha>] [--dry-run]
+//                                                       replays EACH private commit made after the last exported one as its own
+//                                                       public commit (same message and dates, plus "Exportado-de: <sha>"); see
+//                                                       scripts/export-history.ts. --dry-run only prints the plan. Never pushes.
 //
 // Commits are signed by PUBLIC_AUTHOR, the anonymous GitHub address, never by `git config user.email`.
 //
@@ -160,7 +164,7 @@ const authorEnv = {
  * - Update: `dest` must be a clean clone; everything but .git is replaced and committed on top of its history.
  * Returns false when the update changed nothing (no commit made).
  */
-export function writePublicCopy(dest: string, contents: Map<string, Buffer>, opts: { update?: boolean; message?: string } = {}): boolean {
+export function writePublicCopy(dest: string, contents: Map<string, Buffer>, opts: { update?: boolean; message?: string; exportedFrom?: string } = {}): boolean {
   if (opts.update) {
     if (!existsSync(path.join(dest, ".git"))) throw new Error("Para --update, o destino precisa ser um clone do repositório público.");
     if (git(["status", "--porcelain"], dest).trim()) throw new Error("O clone tem mudanças não salvas; deixe-o limpo antes do --update.");
@@ -176,7 +180,9 @@ export function writePublicCopy(dest: string, contents: Map<string, Buffer>, opt
   if (!opts.update) git(["init", "-q", "-b", "main"], dest);
   git(["add", "-A"], dest);
   if (opts.update && !git(["status", "--porcelain"], dest).trim()) return false;
-  git(["commit", "-q", "-m", opts.message ?? (opts.update ? "Atualiza a versão pública" : "Versão pública inicial")], dest, authorEnv);
+  // The "Exportado-de" trailer is how --update-history finds where to resume.
+  const base = opts.message ?? (opts.update ? "Atualiza a versão pública" : "Versão pública inicial");
+  git(["commit", "-q", "-m", opts.exportedFrom ? `${base}\n\nExportado-de: ${opts.exportedFrom}` : base], dest, authorEnv);
   return true;
 }
 
@@ -193,10 +199,66 @@ export function privateWords(): string[] {
   return words.filter((w) => w.length >= 4);
 }
 
+/** --update-history: ver scripts/export-history.ts. */
+async function updateHistory(amounts: RegExp[], words: string[]) {
+  const { applyHistory, describePlan, findMarker, planHistory } = await import("./export-history");
+  const { checkFolder } = await import("./check-public-export");
+  const rest = process.argv.slice(3);
+  const dryRun = rest.includes("--dry-run");
+  const sinceAt = rest.indexOf("--since");
+  const since = sinceAt >= 0 ? rest[sinceAt + 1] : undefined;
+  const target = rest.find((a, i) => !a.startsWith("--") && (sinceAt < 0 || i !== sinceAt + 1));
+  if (!target) throw new Error("Informe a pasta do clone: --update-history <clone> [--since <sha>] [--dry-run]");
+  const dest = path.resolve(target);
+  if (dest === ROOT || dest.startsWith(ROOT + path.sep)) throw new Error("O destino precisa ficar fora deste repositório.");
+  if (!existsSync(path.join(dest, ".git"))) throw new Error("O destino precisa ser um clone do repositório público.");
+  const marker = findMarker(dest);
+  if (marker && since && !marker.startsWith(since)) {
+    throw new Error(`--since (${since.slice(0, 7)}) difere do trailer Exportado-de do HEAD do público (${marker.slice(0, 7)}).`);
+  }
+  const start = since ?? marker;
+  if (!start) throw new Error("O HEAD do público não tem o trailer Exportado-de; informe o commit privado de onde ele saiu com --since <sha>.");
+  if (!amounts.length) console.warn("Aviso: tests/corpus não encontrado; só segredos e a lista privada serão verificados.");
+
+  const rules = {
+    isExcluded,
+    author: PUBLIC_AUTHOR,
+    checkFile(file: string, content: Buffer): string[] {
+      if (isReviewedImage(file)) return isPng(content) ? [] : ["não é um PNG de verdade"];
+      if (BINARY.test(file)) return ["arquivo binário (imagem, PDF…): não pode ser verificado"];
+      return scanText(file, content.toString("utf8"), amounts, words).map((f) => f.kind);
+    },
+    checkMessage: (message: string) => scanText("mensagem", message, amounts, words).map((f) => f.kind),
+  };
+  // Segunda barreira, a mesma do --update: grava o retrato numa pasta temporária e o varre de forma independente.
+  const independentCheck = (files: Map<string, Buffer>): string[] => {
+    const staging = mkdtempSync(path.join(tmpdir(), "cruzado-history-"));
+    try {
+      for (const [f, buf] of files) {
+        mkdirSync(path.dirname(path.join(staging, f)), { recursive: true });
+        writeFileSync(path.join(staging, f), buf);
+      }
+      return checkFolder(staging, words).map((x) => `${x.file}: ${x.kind}`);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  };
+
+  const plan = planHistory({ repo: ROOT, publicRepo: dest, since: start, rules });
+  console.log(describePlan(plan));
+  if (dryRun) {
+    console.log("\n--dry-run: nada foi escrito.");
+    return;
+  }
+  const created = applyHistory({ repo: ROOT, dest, plan, rules, independentCheck });
+  console.log(created.length ? `\n${created.length} commit(s) novo(s) em ${dest}, como ${PUBLIC_AUTHOR.email}. Confira com git log --stat e envie com git push (sem --force).` : "\nNada a exportar.");
+  if (plan.pending.length) process.exitCode = 3;
+}
+
 async function main() {
   const arg = process.argv[2];
   if (!arg) {
-    console.error("Uso: npx tsx scripts/export-public.ts --check | --list | --history | <pasta-de-destino> | --update <clone> [mensagem]");
+    console.error("Uso: npx tsx scripts/export-public.ts --check | --list | --history | <pasta-de-destino> | --update <clone> [mensagem] | --update-history <clone> [--since <sha>] [--dry-run]");
     process.exit(2);
   }
   const check = arg === "--check";
@@ -220,6 +282,7 @@ async function main() {
   }
   const amounts = corpusAmounts().flatMap(amountPatterns);
   const words = privateWords();
+  if (arg === "--update-history") return updateHistory(amounts, words);
   if (!amounts.length) console.warn("Aviso: tests/corpus não encontrado; só segredos e a lista privada serão verificados.");
 
   const findings: Finding[] = [];
@@ -270,7 +333,8 @@ async function main() {
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  if (!writePublicCopy(dest, contents, { update, message: update ? process.argv[4] : undefined })) {
+  const exportedFrom = git(["rev-parse", "HEAD"]).trim();
+  if (!writePublicCopy(dest, contents, { update, message: update ? process.argv[4] : undefined, exportedFrom })) {
     console.log(`Nada mudou em relação ao clone em ${dest}; nenhum commit foi feito.`);
   } else if (update) {
     console.log(`Commit novo em ${dest}, como ${PUBLIC_AUTHOR.email}. Confira com git show --stat e envie com git push (sem --force).`);
@@ -279,4 +343,11 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) await main();
+// No top-level await here: check-public-export.ts imports this module, and waiting on main() while main() imports it
+// back (--update, --update-history) would never finish.
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  main().catch((e: unknown) => {
+    console.error(`\nErro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  });
+}
