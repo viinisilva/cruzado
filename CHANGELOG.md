@@ -30,7 +30,7 @@ Do segundo commit público até o estado atual do repositório.
 - Parcelas com a data da compra entram pela numeração; o número colado ao nome da compra passa a ser lido, e a sincronização atualiza o número de lançamentos já gravados.
 - Fatura paga antes vale a soma dos lançamentos.
 - Aplicar uma proposta de conciliação mantém a origem do lançamento.
-- O export público passou a ignorar valores abaixo de R$ 10,00, que são preços comuns e números de versão e não identificam ninguém.
+- A verificação do export público ficou mais precisa, para não acusar preços comuns e números de versão.
 
 ### Corrigido
 
